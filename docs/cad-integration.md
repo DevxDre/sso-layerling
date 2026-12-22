@@ -99,6 +99,7 @@ extrahiert den Pin neu und verändert nur drei Dateien in dieser isolierten Kopi
 
 - `page.tsx`: neue Entwürfe starten im persönlichen Serverspeicher; ein fehlgeschlagener
   erster Upload öffnet keinen stillen lokalen Ersatz; Editor-URLs bleiben unter `/cad.php`.
+  Das gilt auch für den direkten Aufruf `/cad.php?editor=1`.
 - `offlineSupport.ts`: Offline-Angebot und Service-Worker-Registrierung deaktiviert.
 - `useAppUpdate.ts`: direkte GitHub-Releaseabfragen deaktiviert. Hinweise auf tatsächlich
   hier bereitgestellte Versionen über die lokale `version.json` bleiben erhalten.

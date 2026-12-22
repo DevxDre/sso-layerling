@@ -1,7 +1,7 @@
 --- a/scripts/layerling-mcp-server.mjs
 +++ b/scripts/layerling-mcp-server.mjs
-@@ -6,15 +6,14 @@
- import { isLocalBridgeUrl, openEditorAndWait } from "./layerling-mcp-open.mjs";
+@@ -10,15 +10,14 @@
+ import { checkTarget, meshExportTarget, writeTarget } from "./layerling-mcp-files.mjs";
  import { createNotesSeen, notesWaitMs, waitForNotes } from "./layerling-mcp-notes-wait.mjs";
 
 -const DEFAULT_BASE_URL = "http://127.0.0.1:3000";
@@ -20,21 +20,31 @@
 -// LAYERLING_MCP_OPEN_EDITOR=0 leaves that to the user.
 -const openEditorAutomatically = process.env.LAYERLING_MCP_OPEN_EDITOR !== "0" && isLocalBridgeUrl(baseUrl);
 +const openEditorAutomatically = process.env.LAYERLING_MCP_OPEN_EDITOR === "1" && isLocalBridgeUrl(baseUrl);
+ // Calls that come in side by side with no editor open share the one tab opened for the first of them.
+ const openEditorOnce = singleOpening(() => openEditorAndWait({ baseUrl, listEditors: bridgeGet }));
 
- function bridgeUrl() {
-   return new URL(MCP_ROUTE, baseUrl);
-@@ -24,18 +23,17 @@
-  * fetch() against a dev server that is not running only says "fetch failed".
-  * Name what is missing instead, and never wait forever on a server that hangs.
+@@ -33,10 +32,11 @@
+  * A server that is not running only says "connect ECONNREFUSED": name what is missing instead, and never wait forever
+  * on a server that hangs.
   */
+-function bridgeRequest(options, timeoutMs) {
++function bridgeRequest(options, timeoutMs, commandId) {
+   return new Promise((resolve, reject) => {
+     const headers = { ...(options.headers || {}), ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) };
+     const url = bridgeUrl();
++    if (commandId) url.searchParams.set("command", commandId);
+     const transport = url.protocol === "https:" ? https : http;
+     const request = transport.request(url, { method: options.method || "GET", headers }, (response) => {
+       const chunks = [];
+@@ -60,17 +60,14 @@
+   });
+ }
+
 -async function bridgeFetch(options, timeoutMs) {
 +async function bridgeFetch(options, timeoutMs, commandId) {
    try {
-     const headers = { ...(options.headers || {}), ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) };
--    return await fetch(bridgeUrl(), { ...options, headers, signal: AbortSignal.timeout(timeoutMs) });
-+    const url = bridgeUrl();
-+    if (commandId) url.searchParams.set("command", commandId);
-+    return await fetch(url, { ...options, headers, redirect: "error", signal: AbortSignal.timeout(timeoutMs) });
+-    return await bridgeRequest(options, timeoutMs);
++    return await bridgeRequest(options, timeoutMs, commandId);
    } catch (error) {
      if (error?.name === "TimeoutError") {
        throw new Error(`Layerling at ${baseUrl} did not answer within ${Math.round(timeoutMs / 1000)} s.`);
@@ -47,17 +57,17 @@
    }
  }
 
-@@ -66,7 +64,8 @@
-   }
-
-   const commandTimeoutMs = typeof timeoutMs === "number" ? timeoutMs : defaultTimeoutMs;
+@@ -102,7 +99,8 @@
+   // Held to what the bridge waits at most (1 s to 13 min, layerlingMcpStore.ts): a negative or endless timeoutMs made
+   // AbortSignal.timeout throw, and that read as "Cannot reach Layerling" (Antigravity round 37).
+   const commandTimeoutMs = typeof timeoutMs === "number" && Number.isFinite(timeoutMs) ? Math.max(1000, Math.min(timeoutMs, 780000)) : defaultTimeoutMs;
 -  const response = await bridgeFetch({
 +  const deadline = Date.now() + commandTimeoutMs + 10000;
 +  let response = await bridgeFetch({
      method: "POST",
      headers: { "Content-Type": "application/json" },
      body: JSON.stringify({
-@@ -78,7 +77,19 @@
+@@ -114,7 +112,19 @@
        timeoutMs: commandTimeoutMs,
      }),
    }, commandTimeoutMs + 10000);

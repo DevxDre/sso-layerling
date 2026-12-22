@@ -9,6 +9,10 @@ final class McpTest
     private const MAX_BODY = 4 * 1024 * 1024;
     private const TEST_TOKEN_SECONDS = 1800;
     private const EDITOR_SECONDS = 15;
+    /** Hidden tabs send a heartbeat only once a minute while they work on a command. */
+    private const BUSY_EDITOR_SECONDS = 300;
+    /** The pinned client waits at most 13 minutes, for large hollowing jobs. */
+    private const MAX_TIMEOUT_MS = 780000;
     private readonly NativeSession $native;
 
     public function __construct(private readonly string $private, private readonly StorageConfig $storage)
@@ -90,10 +94,12 @@ final class McpTest
             $state = json_decode($before, true, 32, JSON_THROW_ON_ERROR);
             $now = time();
             foreach ($state as $id => &$entry) {
-                $entry['editors'] = array_filter($entry['editors'], static fn($editor) => $editor['lastSeen'] > ($now - self::EDITOR_SECONDS) * 1000);
                 if (($entry['command']['expiresAt'] ?? 0) <= microtime(true)) {
                     unset($entry['command']);
                 }
+                $busy = ($entry['command']['delivered'] ?? false) ? $entry['command']['editorId'] : null;
+                $entry['editors'] = array_filter($entry['editors'], static fn($editor) => $editor['lastSeen']
+                    > ($now - ($editor['editorId'] === $busy ? self::BUSY_EDITOR_SECONDS : self::EDITOR_SECONDS)) * 1000);
                 if (($entry['tokenExpiresAt'] ?? 0) <= $now) {
                     unset($entry['tokenHash'], $entry['tokenExpiresAt'], $entry['command']);
                     if ($entry['editors'] === []) {
@@ -183,7 +189,7 @@ final class McpTest
     private function browser(string $sessionId, array $body, int $expiresAt): never
     {
         $type = $body['type'] ?? null;
-        if (!in_array($type, ['pair', 'heartbeat', 'poll', 'result'], true)) {
+        if (!in_array($type, ['pair', 'heartbeat', 'poll', 'result', 'leave'], true)) {
             Gateway::fail(400, 'invalid_mcp_request');
         }
         $editor = (array)($body['editor'] ?? []);
@@ -217,6 +223,13 @@ final class McpTest
                 $summary['focused'] = ($editor['focused'] ?? null) === true;
                 $summary['lastSeen'] = (int)(microtime(true) * 1000);
                 $entry['editors'][$editorId] = $summary;
+                return ['ok' => true];
+            }
+            if ($type === 'leave') {
+                unset($entry['editors'][$editorId]);
+                if (($entry['command']['editorId'] ?? null) === $editorId && !isset($entry['command']['result'])) {
+                    unset($entry['command']);
+                }
                 return ['ok' => true];
             }
             $command = ($entry['command']['editorId'] ?? null) === $editorId && isset($entry['editors'][$editorId])
@@ -301,7 +314,7 @@ final class McpTest
             Gateway::fail(400, 'invalid_mcp_command');
         }
         $timeout = $body['timeoutMs'] ?? 15000;
-        if (!is_int($timeout) || $timeout < 1 || $timeout > 300000) {
+        if (!is_int($timeout) || $timeout < 1 || $timeout > self::MAX_TIMEOUT_MS) {
             Gateway::fail(400, 'invalid_mcp_timeout');
         }
         $deadline = microtime(true) + $timeout / 1000;

@@ -345,11 +345,11 @@
         const payload = await request.json();
         // Duplicating a tab can copy sessionStorage. Give each mounted document its own bridge identity.
         if (payload.type === 'heartbeat') Object.assign(payload.editor, {editorId: mcpEditorId, editorNumber: mcpEditorNumber});
-        if (payload.type === 'poll' || payload.type === 'result') payload.editorId = mcpEditorId;
+        if (payload.type === 'poll' || payload.type === 'result' || payload.type === 'leave') payload.editorId = mcpEditorId;
         body = JSON.stringify(payload);
       }
       if (context.mcpHosted === true) url.pathname = '/mcp.php';
-      return nativeFetch(url, {method: request.method, headers, body, signal: request.signal,
+      return nativeFetch(url, {method: request.method, headers, body, signal: request.signal, keepalive: request.keepalive,
         credentials: 'same-origin', mode: 'same-origin', cache: 'no-store', redirect: 'error'});
     }
     if (url.origin !== location.origin || url.pathname !== '/store.php') return nativeFetch(input, init);

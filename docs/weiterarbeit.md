@@ -1,6 +1,6 @@
 # Entwicklungsstand
 
-Stand: 19.11.2026. Einstieg über `AGENTS.md`, `README.md` und `CONTRIBUTING.md`.
+Stand: 22.12.2026. Einstieg über `AGENTS.md`, `README.md` und `CONTRIBUTING.md`.
 Begriffe: [Glossar](../GLOSSARY.md). Geplante Entwicklung: [Roadmap](roadmap.md).
 
 ## Technischer Stand
@@ -21,10 +21,28 @@ geprüften Pins verwenden. Paket und Buildbericht nennen den tatsächlich gebaut
 Änderungen an Adapter-Eingabedateien, Speicher-Backend oder npm-Abhängigkeiten erfordern
 eine gesonderte Prüfung und Aktualisierung des Pins. Die Runtime-Prüfsummen gelten weiter.
 
-Der Pin steht auf Layerling 1.165.2 (`c3fb723e0`) mit Manifold 3.5.5 und OCCT 5.17.1.
-Der CAD-Adapter hält auch beim neuen Rücksprung nach einem Ladefehler den ausgewählten
-Projektbereich unter `/cad.php`. Der Schul-Build deaktiviert die neuen Live-Ankündigungen
-von GitHub. Der OCCT-Adapter für die Content Security Policy wird weiterhin angewendet.
+Der Pin steht auf Layerling 1.211.0 (`f2ec96111`) mit Manifold 3.5.5 und OCCT 5.28.0.
+Der CAD-Adapter hält bei allen Rücksprüngen zur Übersicht den ausgewählten Projektbereich
+unter `/cad.php`. Der Schul-Build deaktiviert die Live-Ankündigungen von GitHub.
+Der OCCT-Adapter für die Content Security Policy wird weiterhin angewendet.
+
+Mit dem Wechsel von 1.165.2 (`c3fb723e0`) wurden diese Stellen angepasst:
+
+- `moveFolderTo` verschiebt Ordner innerhalb eines Dateibereichs. Der Wrapper behandelt es
+  als Schreibzugriff; es zählt nicht als Projektspeicherung.
+- Layerlings eigene Lehrkräfte- und Einbettungsfreigaben (`LAYERLING_TEACHERS`,
+  `LAYERLING_EMBED_HOST_ORIGINS`) werden bei jedem Speicherzugriff geleert. Über den Zugriff
+  entscheidet allein der Rechtevertrag des Wrappers.
+- Das Löschen von Exporten verwendet dieselben Sperrdateien mit Token wie das neue `store.php`.
+- Layerling legt beim direkten Aufruf `?editor=1` jetzt selbst einen Entwurf an. Der Adapter
+  speichert ihn zuerst auf dem Server; schlägt das fehl, bleibt die Übersicht geöffnet.
+- Vom Editor selbst gebildete Vorschaubild-Adressen nennen den ausgewählten Eigentümer.
+- Der Umbenennungs-Patch für eigene Formen entfällt; Layerling nutzt die revisionsgeprüfte
+  Operation jetzt selbst.
+- Der MCP-Client ist an den neuen Transport angepasst. Die Brücke kennt die Abmeldung eines
+  Editors, erlaubt Befehle bis 13 Minuten und nimmt Ergebnisse aus Hintergrund-Tabs an.
+- Paket und Installer liefern die Tabellen für Braille Grade 2 aus. Layerlings Einbettungs-
+  und Markenseiten sind ausgeschlossen.
 
 Rechte werden aus validierten SSO-Claims und dem privaten Principal-Register abgeleitet.
 Es gibt keinen IDM-/LDAP-Hintergrundabgleich. Die letzte Schülerzuordnung gilt bis zur
@@ -146,6 +164,29 @@ in PCRE-Syntax zwischen Schrägstrichen. Die vorhandenen Exakt- und Präfixmuste
 weiter. Anzeige und serverseitige Verteilung prüfen dieselben Muster.
 
 ## Prüfstand und offene Punkte
+
+Prüfstand vom 22.12.2026 für Layerling 1.211.0 mit PHP 8.4 und neu gebautem Kandidaten:
+Prototyp-Speicher 38, SSO-Speicher 43, SSO-HTTP 21, OIDC-Kern 61 Gruppen, CAD-Build 10,
+CAD-Installer 4, SSO-Installer 7, Speicher-Installer 7, Deployment-Konfiguration 9 und
+MCP-Client 1 bestanden. Integrierter Speicher: 20 für IServ (2 Profiltests übersprungen),
+22 für das synthetische Campus-Profil. CAD-HTTP/Browser: 31 für IServ (2 übersprungen),
+33 für Campus. Der Browserlauf prüft auch den direkten Aufruf `?editor=1` und lädt die
+Braille-Übersetzung unter der Content Security Policy.
+
+Ein einmaliger Browserlauf legte einen Entwurf mit dem Kandidaten 1.165.2 an und öffnete ihn
+nach dem Wechsel auf 1.211.0 aus der Browserkopie und vom Server. Beide Wege ließen sich
+weiterbearbeiten und speichern. Dieser Lauf gehört nicht zur Testsuite; er verwendete nur
+einen Quader, keine Skizzen, eigenen Formen oder älteren Dateiformate.
+
+Nicht geprüft sind Firefox, eine gehostete Installation und echte Anmeldeserver. Das
+Verschieben von Ordnern und die Abmeldung eines MCP-Editors sind nur per HTTP getestet, die
+Vorschaubild-Adressen fremder Bereiche nur als Einheit. Geht die Abmeldung beim Schließen
+eines Tabs verloren, verfällt der Editor nach 15 Sekunden, während eines Befehls nach
+5 Minuten. Stürzt der Editor ab, legt „Neuen Entwurf beginnen“ auf der Fehlerseite den Entwurf
+wie bisher nur im Browser an.
+
+Der Pin muss in der verwendeten Layerling-Arbeitskopie vorhanden sein. In einer älteren Kopie
+zuerst den Tag `v1.211.0` holen.
 
 Für Layerling 1.165.2 bestanden unter PHP 8.4.19 die CAD-Build-, Installer- und
 Deployment-Konfigurationstests sowie beide CAD-HTTP-/Chromium-Läufe für IServ

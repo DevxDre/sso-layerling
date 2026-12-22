@@ -27,12 +27,13 @@ spätestens 140 Minuten nach der Anmeldung. Ein neu ausgestellter Token ersetzt
 den bisherigen.
 
 MCP verarbeitet Nachrichten bis 4 MiB und höchstens einen laufenden Befehl je
-Sitzung. Der normale Speicherweg legt Änderungen im ausgewählten eigenen
+Sitzung. Ein Befehl darf bis zu 13 Minuten laufen; größere Dateien lassen sich über
+MCP weder öffnen noch exportieren. Der normale Speicherweg legt Änderungen im ausgewählten eigenen
 Entwurf ab. Die Eigentümerzuordnung gilt auf Projektebene.
 
 ## stdio-Client vorbereiten und verbinden
 
-Der Build erzeugt den Client lokal aus den vier MCP-Quelldateien des
+Der Build erzeugt den Client lokal aus den sechs MCP-Quelldateien des
 gepinnten Layerling-Commits. Er wendet den Adapter aus `cad/mcp-client.patch`
 an und übernimmt die Layerling-Lizenzdatei. Der Layerling-Checkout dient als
 Git-Quelle. Der fertige statische CAD-Build und eine Node-Paketinstallation

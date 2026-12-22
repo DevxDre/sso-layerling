@@ -338,6 +338,15 @@ try{
   await waitFor("location.search.includes('editor=1') && document.querySelector('.three-workplane-host canvas')!==null",'server design reopened');
   await evaluate("localStorage.setItem('sso-test','owner-A')");
   const screenshot=await command('Page.captureScreenshot',{format:'png'});await writeFile('/private/tmp/sso-layerling-cad-own.png',Buffer.from(screenshot.data,'base64'));
+  stage='braille translation under the content security policy';
+  // The same script, WebAssembly and tables Layerling loads for grade 2 braille.
+  assert.equal(await evaluate(`(async () => {
+    const base = location.origin + '/liblouis/';
+    const {default: load} = await import(base + 'liblouis.js');
+    const library = await load({locateFile: file => base + file});
+    const table = await fetch(base + 'tables/en-ueb-g2.ctb');
+    return typeof library._lou_translateString + ':' + table.status;
+  })()`), 'function:200');
   stage='nested student fixture';
   const sourceQuery = '/store.php?' + new URLSearchParams({fileName:saved.fileName});
   const originalBytes = await evaluate("Array.from(new Uint8Array(await (await fetch("+JSON.stringify(sourceQuery)+")).arrayBuffer()))");
@@ -359,6 +368,10 @@ try{
   await waitFor("document.body.textContent.includes('fixture upload failure')",'upload failure shown');
   assert.equal(await evaluate("location.search.includes('editor=1')"),false,'failed server create does not silently open local editor');
   assert.equal(await evaluate("(await (await fetch('/store.php')).json()).projects.length"),0,'failed file not saved');
+  stage='bare editor address needs a stored design';
+  await navigate('/cad.php?editor=1');
+  await waitFor("document.body.textContent.includes('fixture upload failure')",'upload failure shown for the bare address');
+  assert.equal(await evaluate("location.pathname+location.search"),'/cad.php','failed server create leaves the bare address on the dashboard');
   stage='server permission denial keeps the editor open';
   forcedDenial='access_denied';
   const denied=await evaluate("(async()=>{const r=await fetch('/store.php?fileName=fixture-denied.lyl',{method:'POST',body:new Uint8Array([1])});return [r.status,(await r.json()).error];})()");
@@ -367,6 +380,12 @@ try{
   assert.equal(await evaluate("document.documentElement.dataset.ssoCad"),'ready','valid session stays usable after a permission denial');
   assert.equal(forcedDenial,null,'denial was served');
   await command('Fetch.disable');
+  await navigate('/cad.php?editor=1');
+  await waitFor("location.search.includes('editor=1&project=') && document.querySelector('.three-workplane-host canvas')!==null",'bare address opens a new design');
+  const bare=await evaluate("(await (await fetch('/store.php')).json()).projects");
+  assert.equal(bare.length,1,'design of the bare address is stored on the server');
+  await navigate('/cad.php');
+  assert.equal(await evaluate("(async()=>{const [design]=(await (await fetch('/store.php')).json()).projects;return (await fetch('/store.php?'+new URLSearchParams({fileName:design.fileName}),{method:'DELETE',headers:{'If-Match':'\"'+design.revision+'\"'}})).status;})()"),200);
   assert.equal(await evaluate("(await fetch("+JSON.stringify(sourceQuery)+",{method:'POST',headers:{'Content-Type':'application/vnd.layerling.project+zip'},body:new Uint8Array("+JSON.stringify(originalBytes)+")})).status"),201,'same filename in a different student area');
   stage='rejected request locks the editor';
   await command('Fetch.enable',{patterns:[{urlPattern:fixture.origin+'/store.php*',requestStage:'Request'}]});

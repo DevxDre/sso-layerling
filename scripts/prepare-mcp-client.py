@@ -16,6 +16,8 @@ CLIENT_FILES = (
     'scripts/layerling-mcp-tools.mjs',
     'scripts/layerling-mcp-open.mjs',
     'scripts/layerling-mcp-notes-wait.mjs',
+    'scripts/layerling-mcp-shape-settings.mjs',
+    'scripts/layerling-mcp-files.mjs',
 )
 
 
