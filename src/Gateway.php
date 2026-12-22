@@ -284,7 +284,9 @@ final class Gateway
         }
         // Provide the resolved personal root, never a client identity header.
         // Explicitly overwrite all sources the pinned upstream script consults.
-        foreach (['LAYERLING_SHARED_PROJECTS_DIR' => $userRoot, 'LAYERLING_USER_HEADER' => '', 'LAYERLING_ALLOWED_ORIGINS' => ''] as $key => $value) {
+        // Upstream's own teacher and embedding roles stay off: only this gateway grants access.
+        foreach (['LAYERLING_SHARED_PROJECTS_DIR' => $userRoot, 'LAYERLING_USER_HEADER' => '', 'LAYERLING_ALLOWED_ORIGINS' => '',
+            'LAYERLING_TEACHERS' => '', 'LAYERLING_EMBED_HOST_ORIGINS' => ''] as $key => $value) {
             if (!putenv($key . '=' . $value)) {
                 self::fail(503, 'storage_unavailable');
             }

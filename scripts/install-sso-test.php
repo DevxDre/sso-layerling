@@ -84,7 +84,8 @@ function cadFiles(string $app, array $files, array $baseFiles): void
         $controllers[] = CAD_MCP_FILE;
     }
     $excluded = ['index.html', 'index.txt', 'store.php', 'sw.js', 'manifest.webmanifest', 'support.html',
-        'view.html', '404.html', 'robots.txt', 'sitemap.xml'];
+        'view.html', '404.html', 'robots.txt', 'sitemap.xml',
+        'embed-notice.html', 'logos.html', 'orca-shell.html', 'assets/layerling/layerling-brand-kit.zip'];
     $assets = [];
     foreach ($build['files'] as $path => $hash) {
         if (in_array($path, $excluded, true) || str_starts_with($path, '404/')) {
@@ -94,7 +95,9 @@ function cadFiles(string $app, array $files, array $baseFiles): void
             && !str_starts_with($path, 'auth/')
             && !in_array($path, $controllers, true)
             && !preg_match('/\.(?:php[0-9]*|phtml|phar|cgi|pl|shtml)(?:\.|$)/i', basename($path))
-            && preg_match('/\.(?:css|html|ico|js|json|png|svg|txt|wasm|webp)$/D', $path) === 1
+            && (preg_match('/\.(?:css|html|ico|js|json|png|svg|txt|wasm|webp)$/D', $path) === 1
+                // Braille translation: liblouis' licence and its plain-text tables.
+                || preg_match('~^liblouis/(?:COPYING\.LESSER|tables/[a-zA-Z0-9_-]+\.(?:cti|ctb|dis|uti))$~D', $path) === 1)
             && (!str_ends_with($path, '.html') || str_contains($path, '/')), 'Unexpected CAD asset');
         demand(($files[$path] ?? null) === $hash, 'CAD asset checksum mismatch');
         $assets[] = $path;

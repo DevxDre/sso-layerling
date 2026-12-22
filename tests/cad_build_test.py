@@ -46,6 +46,17 @@ class CadBuildTest(unittest.TestCase):
             cad.validate_source(self.source)
             with self.assertRaises(ValueError):cad.verify_source_tree(self.source,OPTIONS.layerling)
         finally:file.write_bytes(old);marker.write_bytes(report)
+    def test_client_built_thumbnail_urls_keep_the_selected_owner(self):
+        script = '''const {sharedProjectThumbnailUrl} = await import(process.argv[1]);
+            const url = search => { globalThis.window = {location: {search}};
+                return sharedProjectThumbnailUrl('store.php', {fileName: 'a.lyl', path: 'x', revision: '1'}); };
+            console.log(JSON.stringify([url('?owner=' + 'a'.repeat(32)), url('')]));'''
+        result = subprocess.run(['node', '--input-type=module', '-e', script,
+            str(self.source/'apps/web/src/lib/sharedProjectTarget.ts')], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        foreign, own = json.loads(result.stdout)
+        self.assertIn('&_sso_owner=' + 'a'*32, foreign)
+        self.assertNotIn('_sso_owner', own)
     def test_05_existing_source_never_overwritten(self):
         with self.assertRaises(ValueError):cad.prepare(OPTIONS.layerling,self.source)
         cad.verify_source_tree(self.source,OPTIONS.layerling)
@@ -55,7 +66,7 @@ class CadBuildTest(unittest.TestCase):
         self.assertEqual(manifest['kind'],'sso-layerling-cad-candidate')
         self.assertEqual(manifest['files'],{str(p.relative_to(root)):cad.digest(p.read_bytes())for p in root.rglob('*')if p.is_file()and p!=root/'manifest.json'})
         public=root/'public'
-        for name in ['index.html','index.txt','sw.js','manifest.webmanifest','view.html','support.html']:self.assertFalse((public/name).exists())
+        for name in ['index.html','index.txt','sw.js','manifest.webmanifest','view.html','support.html','embed-notice.html','logos.html','orca-shell.html']:self.assertFalse((public/name).exists())
         self.assertNotIn(b'/manifest.webmanifest', (root/'private/app/cad/index.html').read_bytes())
         occt = json.loads((root/'private/app/cad/build.json').read_text())['occtRuntime']
         self.assertIn('-sso-csp-', occt['version'])

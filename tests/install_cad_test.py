@@ -102,7 +102,9 @@ class CadInstallerTest(unittest.TestCase):
         for route, status in [('/cad.php', '303'), ('/cad-session.php', '401'), ('/store.php', '401')]:
             self.assertEqual(self.request(route).stderr, status)
         self.assertTrue((self.public / 'manifold.wasm').is_file())
-        for path in ['index.html', 'sw.js', 'private', 'index.txt']:
+        for path in ['liblouis/COPYING.LESSER', 'liblouis/tables/en-ueb-g2.ctb']:
+            self.assertTrue((self.public / path).is_file())
+        for path in ['index.html', 'sw.js', 'private', 'index.txt', 'orca-shell.html', 'embed-notice.html', 'logos.html']:
             self.assertFalse((self.public / path).exists())
         self.assert_preserved()
         self.install_ok(self.storage)

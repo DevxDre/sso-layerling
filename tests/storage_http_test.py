@@ -67,7 +67,8 @@ class StorageHTTPTest(unittest.TestCase):
         env.pop("PHP_CLI_SERVER_WORKERS", None)
         # Poison inherited upstream configuration to prove the gateway replaces it.
         env.update(LAYERLING_USER_HEADER="X-Forwarded-Email", LAYERLING_SHARED_PROJECTS_DIR=cls.tmp.name,
-                   LAYERLING_ALLOWED_ORIGINS="https://foreign.invalid")
+                   LAYERLING_ALLOWED_ORIGINS="https://foreign.invalid", LAYERLING_TEACHERS="teacher@example.test",
+                   LAYERLING_EMBED_HOST_ORIGINS="https://foreign.invalid")
         cls.server = subprocess.Popen([
             OPTIONS.php, "-d", "display_errors=0", "-d", "log_errors=1",
             "-S", f"127.0.0.1:{cls.port}", "-t", str(cls.runtime / "public"),
@@ -746,6 +747,51 @@ class StorageHTTPTest(unittest.TestCase):
                                        headers={"If-Match": '\"ignored\"'}), 404)
         self.json_response(self.request(query=self.scoped(A, exportFile="shape.stl", fileName="same.lyl"), client=client), 400)
 
+    def test_36_folder_moves_stay_inside_the_owner(self):
+        self.principal(A, roles=["ROLE_STUDENT"])
+        maker, _ = self.privileged()
+        for folder in ["source", "target"]:
+            self.json_response(self.request("POST", {"folder": folder}, client=self.a), 201)
+        self.json_response(self.upload(self.a, folder="source", marker="moved"), 201)
+        self.json_response(self.request("POST", self.scoped(A, path="source", moveFolderTo="target"), client=self.b), 403)
+        self.json_response(self.request("POST", {"path": "source", "moveFolderTo": "target", "moveTo": "target"}, client=self.a), 400)
+        for target in ["../" + B, ".users/" + B, "source"]:
+            self.json_response(self.request("POST", {"path": "source", "moveFolderTo": target}, client=self.a), 400)
+        moved = self.json_response(self.request("POST", self.scoped(A, path="source", moveFolderTo="target"), client=maker))
+        self.assertEqual(moved["path"], "target/source")
+        self.assertEqual(self.request(query={"path": "target/source", "fileName": "same.lyl"}, client=self.a)[2], project("moved"))
+        self.assertFalse((self.private / "projects" / A / "source").exists())
+        self.assertFalse((self.private / "projects" / B / "target").exists())
+        # An empty target is the owner's root and must still count as a move.
+        self.json_response(self.request("POST", {"path": "target/source", "moveFolderTo": ""}, client=self.a))
+        self.assertTrue((self.private / "projects" / A / "source/same.lyl").is_file())
+
+    def test_37_upstream_teacher_and_embedding_roles_stay_off(self):
+        self.json_response(self.upload(self.b, "private.lyl", "B-private"), 201)
+        teacher = {"X-Forwarded-Email": "teacher@example.test"}
+        for path in [".users", ".users/" + B]:
+            self.json_response(self.request(query={"path": path}, client=self.a, headers=teacher), 400)
+        self.assertNotIn("private.lyl", json.dumps(self.json_response(self.request(client=self.a, headers=teacher))))
+        self.json_response(self.request(query={"embedHost": "1"}, client=self.a), 400)
+
+    def test_38_export_deletion_respects_store_locks(self):
+        self.json_response(self.request("POST", {"exportFile": "shape.stl"}, b"solid x\nendsolid x\n", self.a), 201)
+        client, _ = self.privileged("admins")
+        query = self.scoped(A, exportFile="shape.stl")
+        etag = {"If-Match": self.request(query=query, client=client)[1]["etag"]}
+        root = self.private / "projects" / A
+        lock, guard = root / "shape.stl.lock", root / ".shape.stl.lock.takeover"
+        lock.write_text("other-request")
+        self.json_response(self.request("DELETE", query, client=client, headers=etag), 409)
+        self.assertEqual(lock.read_text(), "other-request")
+        # Another request is already replacing the stale lock.
+        os.utime(lock, (time.time() - 120,) * 2)
+        guard.write_text("other-request")
+        self.json_response(self.request("DELETE", query, client=client, headers=etag), 409)
+        self.assertTrue(lock.exists())
+        guard.unlink()
+        self.json_response(self.request("DELETE", query, client=client, headers=etag))
+        self.assertEqual([p.name for p in root.iterdir() if "shape.stl" in p.name], [])
 
 
 if __name__ == "__main__":

@@ -9,7 +9,7 @@ final class Operation
     /** Mirrors the pinned store's POST dispatch through to handle_save. */
     public static function savesProject(string $method, array $query): bool
     {
-        if ($method !== 'POST' || isset($query['moveTo'])) { return false; }
+        if ($method !== 'POST' || isset($query['moveTo']) || isset($query['moveFolderTo'])) { return false; }
         foreach (['folder', 'renameTo', 'copyTo', 'renameFileTo', 'exportFile', 'settings'] as $selector) {
             if (($query[$selector] ?? '') !== '') { return false; }
         }
@@ -21,7 +21,7 @@ final class Operation
         $common = ['path', 'fileName'];
         $keys = match ($method) {
             'GET' => ['search', 'settings', 'all', 'thumbnail', 'v', 'exportFile'],
-            'POST' => ['folder', 'renameTo', 'moveTo', 'copyTo', 'renameFileTo', 'exportFile', 'overwrite', 'settings'],
+            'POST' => ['folder', 'renameTo', 'moveTo', 'moveFolderTo', 'copyTo', 'renameFileTo', 'exportFile', 'overwrite', 'settings'],
             'DELETE' => ['deleteFolder', 'recursive', 'exportFile'],
         };
         foreach ($query as $key => $value) {
@@ -43,7 +43,7 @@ final class Operation
             }
             return 'delete';
         }
-        $selectors = array_intersect(['folder', 'renameTo', 'moveTo', 'copyTo', 'renameFileTo', 'exportFile', 'settings'], array_keys($query));
+        $selectors = array_intersect(['folder', 'renameTo', 'moveTo', 'moveFolderTo', 'copyTo', 'renameFileTo', 'exportFile', 'settings'], array_keys($query));
         if (count($selectors) > 1) {
             Gateway::fail(400, 'ambiguous_operation');
         }

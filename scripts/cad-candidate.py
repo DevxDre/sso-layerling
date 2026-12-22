@@ -33,13 +33,13 @@ PATCHES = {
         ('title={t("myShapes.deleteFolder")}',
          'title={t("myShapes.deleteFolder")} data-sso-delete', 1),
     ],
-    'apps/web/src/lib/customShapesServer.ts': [
-        ('/** There is no renaming a file in the store, so it is a copy under the new name, then away with the old one. */',
-         '/** Use the PHP store rename with its revision check. */', 1),
-        ('query(shape.folder, shape.fileName, { copyTo: target })',
-         'query(shape.folder, shape.fileName, { renameFileTo: target })', 1),
-        ('  await deleteServerCustomShape(shape);\n',
-         '', 1),
+    'apps/web/src/lib/sharedProjectTarget.ts': [
+        # Image elements bypass the bridge's fetch wrapper, so these URLs need their owner here.
+        ('  if (design.path) query.set("path", design.path);\n  return `${endpoint}?${query.toString()}`;',
+         '  if (design.path) query.set("path", design.path);\n'
+         '  const ssoOwner = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("owner");\n'
+         '  if (ssoOwner) query.set("_sso_owner", ssoOwner);\n'
+         '  return `${endpoint}?${query.toString()}`;', 1),
     ],
     'apps/web/src/lib/useAppUpdate.ts': [
         ('checkAppUpdate(currentVersion)', 'Promise.resolve<AppUpdateInfo | null>(null) // SSO: reviewed releases only', 1),
@@ -49,8 +49,8 @@ PATCHES = {
          'export function useWhatsNew(current: string, showOnLoad = true) {', 1),
         ('    const seen = lastSeenVersion(readLastSeen(), hasStoredDesigns());',
          '    if (!showOnLoad) return;\n    const seen = lastSeenVersion(readLastSeen(), hasStoredDesigns());', 1),
-        ('    else rememberVersion(current);\n  }, [current]);',
-         '    else rememberVersion(current);\n  }, [current, showOnLoad]);', 1),
+        ('      live = false;\n    };\n  }, [current]);\n\n  useEffect(() => {\n    let live = true;\n    const showAgain',
+         '      live = false;\n    };\n  }, [current, showOnLoad]);\n\n  useEffect(() => {\n    let live = true;\n    const showAgain', 1),
     ],
     'apps/web/src/lib/offlineSupport.ts': [
         ('export const BUILD_HAS_SERVICE_WORKER = process.env.NEXT_PUBLIC_STATIC_EXPORT === "true";',
@@ -63,8 +63,7 @@ PATCHES = {
     'apps/web/src/app/page.tsx': [
         ('import { DashboardWelcome, useWelcomeHidden } from "@/components/DashboardWelcome";\n',
          '', 1),
-        ('import { useOfflineAvailable } from "@/lib/offlineSupport";\n', '', 1),
-        ('  const offlineOk = useOfflineAvailable();\n', '', 1),
+        ('import { editorAddress } from "@/lib/editorAddress";\n', '', 1),
         ('  const whatsNew = useWhatsNew(LYL_CREATED_WITH_VERSION);',
          '  const whatsNew = useWhatsNew(LYL_CREATED_WITH_VERSION, false); // SSO: open only from the footer', 1),
         ('  const welcome = useWelcomeHidden();\n'
@@ -76,7 +75,7 @@ PATCHES = {
          '    window.requestAnimationFrame(() => document.getElementById("welcome")?.scrollIntoView({ behavior: "smooth", block: "start" }));\n'
          '  };\n\n', '', 1),
         ('          {welcome.hidden === false && !simpleMode ? (\n'
-         '            <DashboardWelcome open={(!hasProjects && !sharedTotal) || welcomeReopened} offline={offlineOk} onHide={welcome.hide} />\n'
+         '            <DashboardWelcome open={(!hasProjects && !sharedTotal) || welcomeReopened} onHide={welcome.hide} />\n'
          '          ) : null}\n', '', 1),
         (' onShowWelcome={welcome.hidden && !simpleMode ? showWelcome : undefined}', '', 1),
         ('const PROJECTS_STORAGE_KEY',
@@ -87,9 +86,17 @@ PATCHES = {
          '      setDashboardNotice(error instanceof Error ? localizedError(error.message) : t("notice.saveSharedFailed"));\n      return; // SSO: do not open an unsaved server project.\n    }\n    setProjects((current) => [{ ...project, sharedProject: binding }, ...current]);', 1),
         ('    } else {\n      serverAnswer.defaults();',
          '    } else {\n      serverNewDesignsRef.current = "always";\n      setServerNewDesigns("always");\n      serverAnswer.defaults();', 1),
-        ('window.history.replaceState(null, "", "/");', 'window.history.replaceState(null, "", ssoCadUrl());', 5),
-        ('const nextUrl = projectId ? `/?editor=1&project=${encodeURIComponent(projectId)}` : "/?editor=1";',
-         'const nextUrl = ssoCadUrl(projectId);', 1),
+        ('window.history.replaceState(null, "", "/");', 'window.history.replaceState(null, "", ssoCadUrl());', 7),
+        # A bare ?editor=1 stays on the dashboard until the server has stored its design, as the create button does.
+        ('        setBareEditorStart(true);\n      }\n',
+         '        setBareEditorStart(true);\n'
+         '        window.history.replaceState(null, "", ssoCadUrl());\n'
+         '        void languageReady.then(() => setMounted(true));\n'
+         '        return;\n      }\n', 1),
+        ('    createAndOpenProject(undefined, { keepQuery: true });\n',
+         '    void createNewDesign();\n', 1),
+        ('editorAddress(projectId, options.keepQuery ? window.location.search : undefined)',
+         'ssoCadUrl(projectId)', 1),
         ('type SharedSearchResult = {\n  query: string;',
          'type SharedSearchResult = {\n  query: string;\n  failed?: boolean;', 1),
         ('          const payload = await response.json() as { projects?: SharedProject[]; folders?: SharedFolder[]; truncated?: boolean };',
@@ -108,8 +115,8 @@ PATCHES = {
          '...(searchTerm ? searchResults?.folders ?? [] : sharedFolders)', 1),
         ('    dropTarget: dropFolderPath === "server",\n    dropProps: {',
          '    dropTarget: dropFolderPath === "server",\n    dropProps: {\n      ...{ "data-sso-server-tab": "" },', 1),
-        ('<input value={query} onChange={(event) => onQueryChange(event.currentTarget.value)}',
-         '<input data-sso-design-search={sharedProjectsEnabled ? "" : undefined} value={query} onChange={(event) => onQueryChange(event.currentTarget.value)}', 1),
+        ('            ref={searchInputRef}\n            value={query}\n',
+         '            ref={searchInputRef}\n            data-sso-design-search={sharedProjectsEnabled ? "" : undefined}\n            value={query}\n', 1),
         ('                <div className="project-empty">\n'
          '                  <strong>{searchTerm\n'
          '                    ? (sharedSearchLoading || !searchResults ? t("shared.loadingTitle") : t("shared.searchEmptyTitle"))\n'
@@ -366,7 +373,9 @@ def package(source, layerling, output, installed_private=None, installed_public=
     shutil.copyfile(source/BUILD_MARKER, bundle/'build.json')
     # Exact verified export, with executable PHP and alternative app/HTML entry points excluded.
     excluded = {'index.html','index.txt','store.php','sw.js','manifest.webmanifest','support.html','view.html',
-        '404.html','robots.txt','sitemap.xml'}
+        '404.html','robots.txt','sitemap.xml',
+        # Upstream's framing helpers, brand page and its download have no use in this deployment.
+        'embed-notice.html','logos.html','orca-shell.html','assets/layerling/layerling-brand-kit.zip'}
     for relative in report['files']:
         path = Path(relative)
         if relative in excluded or path.parts[0] == '404': continue

@@ -114,6 +114,44 @@ class CadHTTPTest(base.IntegratedStorageTest):
         self.login(base.U2, ['ROLE_STUDENT'])
         self.json(self.raw(anonymous, path=self.mcp_path, headers=teacher_auth), 403)
 
+    def test_mcp_editor_lifetime_and_timeouts(self):
+        account = self.login(groups=['mcp-personal'])
+        self.enable_mcp()
+        self.seed_permissions(('group:mcp-personal', '', 'mcp', 'allow'))
+        client = base.sso.Client(self)
+        auth = {'Authorization': 'Bearer ' + self.json(self.mcp_post(account, {'type': 'pair'}))['token']}
+        heartbeat = {'type': 'heartbeat', 'editor': {'editorId': 'editor-one', 'editorNumber': 12345}}
+        state_path = self.private/'mcp-test-state'
+
+        def editors():
+            return self.json(self.raw(client, path=self.mcp_path, headers=auth))['editors']
+
+        def silent_for(seconds, command=None):
+            self.json(self.mcp_post(account, heartbeat))
+            state = json.loads(state_path.read_text())
+            entry = next(item for item in state.values() if 'editor-one' in item['editors'])
+            entry['editors']['editor-one']['lastSeen'] -= seconds * 1000
+            if command:
+                entry['command'] = command
+            state_path.write_text(json.dumps(state))
+
+        silent_for(60)
+        self.assertEqual(editors(), [])
+        # A hidden tab reports once a minute; its result must still be accepted.
+        command = {'editorId': 'editor-one', 'delivered': True, 'expiresAt': time.time() + 600,
+                   'command': {'id': 'c' * 32, 'action': 'get_scene', 'params': '{}', 'createdAt': 0}}
+        silent_for(60, command)
+        self.assertEqual(len(editors()), 1)
+        result = {'type': 'result', 'editorId': 'editor-one', 'result': {'commandId': 'c' * 32, 'ok': True}}
+        self.assertEqual(self.json(self.mcp_post(account, result)), {'ok': True})
+        silent_for(0, command)
+        self.json(self.mcp_post(account, {'type': 'leave', 'editorId': 'editor-one'}))
+        self.assertEqual(editors(), [])
+        self.assertNotIn('c' * 32, state_path.read_text())
+        for timeout, status in [(780000, 404), (780001, 400)]:
+            self.json(self.mcp_post(client, {'type': 'command', 'action': 'get_scene', 'editorId': 'editor-one',
+                                             'timeoutMs': timeout}, headers=auth), status)
+
     @unittest.skipUnless(OPTIONS.candidate, 'Pass the verified real candidate to exercise Chromium')
     def test_mcp_browser_and_stdio(self):
         account = self.login(groups=['mcp-personal'])
@@ -221,6 +259,8 @@ class CadHTTPTest(base.IntegratedStorageTest):
         saved = self.json(self.upload(student), 201)
         self.assertTrue(recent(student.owner))
         self.json(self.raw(inactive, 'POST', '/store.php?folder=Werkstatt'), 201)
+        self.json(self.raw(inactive, 'POST', '/store.php?folder=Archiv'), 201)
+        self.json(self.raw(inactive, 'POST', '/store.php?path=Werkstatt&moveFolderTo=Archiv'))
         self.assertEqual(self.raw(inactive, 'POST', '/store.php?fileName=bad.lyl', b'invalid')[0], 400)
         self.assertFalse(recent(inactive.owner))
         past = time.time() - 3601
