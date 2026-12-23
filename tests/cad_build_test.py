@@ -80,7 +80,7 @@ class CadBuildTest(unittest.TestCase):
         self.assertEqual({str(p.relative_to(public)) for p in public.rglob('*.php')}, {
             'index.php', '_sso.php', 'store.php', 'session.php', 'owners.php', 'files.php',
             'files/index.php', 'konto/index.php', 'cad.php', 'cad-session.php', 'mcp.php',
-            'vorlagen.php', 'rechte.php', 'auth/start.php', 'auth/callback.php', 'auth/logout.php',
+            'vorlagen.php', 'druck.php', 'rechte.php', 'auth/start.php', 'auth/callback.php', 'auth/logout.php',
         })
         self.assertFalse(any(p.name=='.env' for p in root.rglob('*')))
     def test_07_current_installer_refuses_candidate_even_with_commit(self):

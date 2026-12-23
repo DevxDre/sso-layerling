@@ -143,6 +143,11 @@ Das Kontomenü in der CAD-Fußzeile öffnet sich über den Namen des ausgewählt
 Kontos. Bei Konten mit der konfigurierten Schülerrolle folgen vorhandene Klassen
 in Klammern. Ein fremder Projektbereich trägt den Zusatz „Fremdes Konto“.
 
+Unter `/druck.php` gibt es eine [Druckwarteliste](druckwarteliste.md). Sie ist aktiv, sobald unter
+`/rechte.php` eine Regel „Druckwarteliste betreuen“ besteht. Freigegebene Dateien sind gesperrt
+([ADR 0004](adr/0004-druckwarteliste.md)). Vor einer Rücksetzung auf ein älteres Paket diese Regeln entfernen,
+sonst antwortet der Speicher allen Konten mit 503.
+
 ## Private Daten und bestehende Installationen
 
 Reale Zugangsdaten, Benutzer-/Gruppenkennungen, Betriebsnotizen und Installationsprotokolle
@@ -164,6 +169,17 @@ in PCRE-Syntax zwischen Schrägstrichen. Die vorhandenen Exakt- und Präfixmuste
 weiter. Anzeige und serverseitige Verteilung prüfen dieselben Muster.
 
 ## Prüfstand und offene Punkte
+
+Prüfstand vom 23.12.2026 für die Druckwarteliste mit PHP 8.4 und neu gebautem Kandidaten aus dem
+unveränderten Pin: integrierter Speicher 25 für IServ (2 Profiltests übersprungen) und 27 für
+Campus, SSO-Speicher 43, Prototyp-Speicher 38, SSO-HTTP 21, OIDC-Kern 61 Gruppen, CAD-Build 10,
+CAD-Installer 4, SSO-Installer 7, Speicher-Installer 7 und Deployment-Konfiguration 9 bestanden.
+CAD-HTTP/Browser: 37 für IServ (2 übersprungen) und 39 für Campus, teils in getrennten Läufen.
+Der Editorlauf scheiterte im Campus-Profil zweimal, weil der Test die Breite der Kontoseite vor dem Ende
+des Ladens maß. Die Prüfung wartet jetzt auf die fertige Seite; danach bestanden je Profil zwei Läufe.
+Der Chromium-Ablauf umfasst Einreichen, Ordnen per Maus und Tastatur, Freigabe, Ansicht ohne Kontorecht,
+Sperre, Entsperren, Rückgabe und Abschluss. Nicht geprüft sind Ziehen per Touch, Firefox, Safari,
+eine gehostete Installation und der Einsatz im Makerspace.
 
 Prüfstand vom 22.12.2026 für Layerling 1.211.0 mit PHP 8.4 und neu gebautem Kandidaten:
 Prototyp-Speicher 38, SSO-Speicher 43, SSO-HTTP 21, OIDC-Kern 61 Gruppen, CAD-Build 10,

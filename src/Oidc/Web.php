@@ -3,6 +3,7 @@ declare(strict_types=1);
 namespace Sso\Layerling\Oidc;
 
 use Sso\Layerling\Oidc\Http\Transport;
+use Sso\Layerling\PrintQueue;
 use Sso\Layerling\SsoPolicy;
 
 /** SSO routes; files and CAD require explicit private storage/bundle configuration. */
@@ -141,10 +142,12 @@ final class Web
         $session = $this->openSession();
         $templateAccess = $profile = null;
         $canManagePermissions = false;
+        $printQueueLabel = null;
         if ($session !== null && $this->storage !== null) {
             $policy = new SsoPolicy($this->private, $this->storage->values);
             $templateAccess = $policy->templateAccess($session['userId']);
             $canManagePermissions = $policy->isPermissionsAdmin($session['userId'], $this->config->adminRole);
+            $printQueueLabel = $this->printQueueLabel($policy, $session['userId']);
             if ($account) { $profile = $policy->owner($session['userId'], $session['userId']); }
         }
         if (session_status() === PHP_SESSION_ACTIVE) { session_write_close(); }
@@ -172,6 +175,12 @@ final class Web
         require __DIR__ . '/entry-page.php';
         exit;
     }
+    private function printQueueLabel(SsoPolicy $policy, string $actor): ?string
+    {
+        return !$policy->hasPrintQueue() ? null
+            : ($policy->supervisesPrintQueue($actor) ? 'Druckwarteliste' : 'Zum Drucken einreichen');
+    }
+
     public function permissions(): never
     {
         $this->route(['/rechte.php']);
@@ -255,12 +264,30 @@ final class Web
         if ($session === null) { $this->redirect('/'); }
         $policy = new \Sso\Layerling\SsoPolicy($this->private, $this->storage->values);
         $actor = $session['userId'];
-        $selected = $policy->owner($actor, $_GET['owner'] ?? $actor);
+        $requested = $_GET['owner'] ?? $actor;
+        $open = null;
+        if (PrintQueue::isScope($requested)) {
+            $job = PrintQueue::view($this->private, $policy, $actor, $requested);
+            $name = $policy->name($job['owner']);
+            $selected = ['userId' => $requested, 'label' => $name, 'name' => $name . ' · nur Ansicht',
+                'classes' => $policy->classes($job['owner']), 'hasStudentRole' => $policy->hasStudentRole($job['owner']),
+                'isSelf' => false, 'canWrite' => false, 'canDelete' => false];
+            $open = ['folder' => '', 'fileName' => $job['fileName']];
+        } else {
+            $selected = $policy->owner($actor, $requested);
+            if (isset($_GET['druck']) && $policy->hasPrintQueue()) {
+                $job = (new PrintQueue($this->private, $this->private . '/projects', false))->get($_GET['druck']);
+                if ($job['owner'] === $selected['userId']) {
+                    $open = ['folder' => $job['path'], 'fileName' => $job['fileName']];
+                }
+            }
+        }
         $owners = $policy->owners($actor, true);
         $templateAccess = $policy->templateAccess($actor);
         $mcpTest = $selected['isSelf'] && \Sso\Layerling\McpTest::isEnabled($this->private, $this->storage)
             && $policy->allowsMcpTest($actor);
         $canManagePermissions = $policy->isPermissionsAdmin($actor, $this->config->adminRole);
+        $printQueueLabel = $this->printQueueLabel($policy, $actor);
         unset($policy);
         session_write_close();
         $ctx = $this->context(true);
@@ -278,7 +305,8 @@ final class Web
         $context = json_encode(['userId'=>$actor, 'csrfToken'=>$session['csrf'], 'logoutCsrf'=>$logoutCsrf,
             'selected'=>$selected, 'owners'=>$owners, 'mcpTest'=>$mcpTest,
             'mcpHosted'=>$mcpTest && $this->storage->secure,
-            'canManagePermissions'=>$canManagePermissions, 'canUseTemplates'=>$templateAccess['teacher'] || $templateAccess['student']],
+            'canManagePermissions'=>$canManagePermissions, 'canUseTemplates'=>$templateAccess['teacher'] || $templateAccess['student'],
+            'printQueueLabel'=>$printQueueLabel, 'openFile'=>$open],
             JSON_THROW_ON_ERROR|JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT);
         $head = '<link rel="stylesheet" href="/cad-bridge.css">'
             .'<script nonce="'.$nonce.'" id="sso-cad-context" type="application/json">'.$context.'</script>'

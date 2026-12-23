@@ -250,6 +250,79 @@
 .sso-patterns li { padding-block-start: .5rem; border-top: 1px solid var(--sso-border); }
 .sso-patterns form { align-items: center; }
 
+.sso-print-submit > summary {
+  color: var(--sso-heading);
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1.25;
+  cursor: pointer;
+}
+
+.sso-print-wide { max-inline-size: 80rem; }
+.sso-print-table { inline-size: 100%; border-collapse: collapse; table-layout: fixed; }
+.sso-print-table :is(th, td) { padding: .625rem .5rem; border-bottom: 1px solid var(--sso-border); text-align: start; vertical-align: top; }
+.sso-print-table tr:last-child > td { border-bottom: 0; }
+.sso-print-table textarea { min-block-size: 4.5rem; }
+.sso-print-move { inline-size: 3.25rem; }
+.sso-print-file { inline-size: 9rem; }
+.sso-print-person { inline-size: 20%; }
+.sso-print-state { inline-size: 13rem; }
+.sso-print-actions { inline-size: 9.5rem; }
+.sso-print-handle { min-inline-size: 2.75rem; padding: 0; font-size: 1.25rem; cursor: grab; touch-action: none; }
+.sso-print-dragging { background: var(--sso-hover); }
+.sso-print-thumb {
+  display: grid;
+  place-items: center;
+  inline-size: 7rem;
+  block-size: 5.25rem;
+  overflow: hidden;
+  border: 1px solid var(--sso-border);
+  border-radius: .5rem;
+  background: var(--sso-background);
+  color: var(--sso-muted);
+  font-size: .8125rem;
+}
+.sso-print-thumb img { inline-size: 100%; block-size: 100%; object-fit: contain; }
+[data-print-open] { color: inherit; }
+#queue-status:empty { display: none; }
+.sso-print-name { display: block; margin-block-start: .25rem; color: var(--sso-foreground); font-size: .8125rem; line-height: 1.3; }
+.sso-print-toggle { inline-size: 100%; justify-content: flex-start; gap: .5rem; text-align: start; font-weight: 400; }
+.sso-print-symbol {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  inline-size: 1.75rem;
+  block-size: 1.75rem;
+  border-radius: 50%;
+  background: var(--sso-hover);
+  color: var(--sso-accent);
+  font-weight: 700;
+}
+[data-status="approved"] .sso-print-symbol, [data-status="done"] .sso-print-symbol { background: #24562a; color: white; }
+.sso-print-note { margin-block-start: .25rem; color: var(--sso-muted); font-size: .8125rem; line-height: 1.35; }
+.sso-print-actions .sso-button { inline-size: 100%; }
+.sso-print-actions .sso-button + .sso-button { margin-block-start: .375rem; }
+.sso-print-own { display: grid; gap: .75rem; padding: 0; list-style: none; }
+.sso-print-own li { display: flex; gap: .875rem; }
+.sso-print-own li + li { padding-block-start: .75rem; border-top: 1px solid var(--sso-border); }
+.sso-print-own .sso-print-thumb { flex: none; }
+.sso-visually-hidden { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+@media (max-width: 45.99rem) {
+  .sso-print-table thead { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+  .sso-print-table tbody { display: block; }
+  .sso-print-table tr { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); padding-block: .5rem; border-bottom: 1px solid var(--sso-border); }
+  .sso-print-table tr:last-child { border-bottom: 0; }
+  .sso-print-table td { inline-size: auto; padding: .25rem; border-bottom: 0; }
+  .sso-print-table .sso-print-move { grid-row: 1; grid-column: 2; justify-self: end; }
+  .sso-print-table .sso-print-file { grid-row: 1 / span 2; grid-column: 1; }
+  .sso-print-table .sso-print-person { grid-row: 1; grid-column: 2; padding-inline-end: 3.5rem; }
+  .sso-print-table .sso-print-state { grid-row: 2; grid-column: 2; }
+  .sso-print-table :is(.sso-print-comment, .sso-print-actions) { grid-column: 1 / -1; }
+  .sso-print-actions { display: flex; gap: .5rem; }
+  .sso-print-actions .sso-button + .sso-button { margin-block-start: 0; }
+}
+
 @media (min-width: 46rem) {
   .sso-rule-forms { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

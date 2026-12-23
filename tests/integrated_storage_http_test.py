@@ -59,7 +59,7 @@ class IntegratedStorageTest(unittest.TestCase):
             return original(output, installed_private, OPTIONS.layerling, str(output/'public'),
                             deployment_config_path=deployment)
         with patch.object(sso.package,'package',package):sso.SsoHTTPTest.setUpClass.__func__(cls)
-        for name in ['sessions','projects','templates']:(cls.private/name).mkdir(mode=0o700)
+        for name in ['sessions','projects','templates','print-jobs']:(cls.private/name).mkdir(mode=0o700)
         (cls.private/'audit.jsonl').touch()
         config=cls.private/'app/storage.json';values=json.loads(config.read_text());values['origin']=cls.origin;config.write_text(json.dumps(values))
         bootstrap=cls.runtime/'public/_sso.php';text=bootstrap.read_text()
@@ -79,7 +79,7 @@ class IntegratedStorageTest(unittest.TestCase):
         (self.private/'permissions.json').unlink(missing_ok=True)
         self.dotenv.write_text(self.dotenv_defaults + 'SSO_LAYERLING_ADMIN_ROLE=' + self.rights_admin_role + '\n')
         (self.private/'audit.jsonl').write_text('')
-        for directory in ['projects', 'templates']:
+        for directory in ['projects', 'templates', 'print-jobs']:
             for p in (self.private/directory).iterdir():shutil.rmtree(p) if p.is_dir()and not p.is_symlink()else p.unlink()
     def login(self,uuid=U1,roles=None,groups=None,*,display_name='',group_acts=None,preferred_username=None,**flags):
         c=sso.Client(self)
@@ -256,6 +256,290 @@ class IntegratedStorageTest(unittest.TestCase):
         self.dotenv.write_text(self.dotenv_defaults + 'SSO_LAYERLING_ADMIN_ROLE=' + self.rights_admin_role + '\n')
         self.login(UA, ['ROLE_TEACHER'])
         self.assertEqual(operator.request(path)[0], 403)
+
+    def print_rule(self, group=MAKER):
+        return ('group:' + self.provider_group(group), '', 'print', 'allow')
+
+    def print_action(self, client, action, job=None, **fields):
+        """Post what the page would send for the displayed state of a job."""
+        if job is not None:
+            fields = {'id': job['id'], 'version': job['version'], 'revision': job['revision'], **fields}
+        return self.raw(client, 'POST', '/druck.php?action=' + action, urlencode(fields),
+                        {'Content-Type': 'application/x-www-form-urlencoded'})
+
+    def submit_print(self, client, owner=None, **fields):
+        return self.print_action(client, 'submit', **{'owner': owner or client.owner, 'path': '', 'fileName': 'same.lyl',
+                                                      'comment': 'Bitte <stabil> & glatt', **fields})
+
+    def print_page(self, client):
+        page = self.raw(client, path='/druck.php')
+        self.assertEqual(page[0], 200, page[2][:300])
+        return page[2].decode()
+
+    def print_queue(self, client):
+        """Rows of the supervision table."""
+        jobs = []
+        for html in re.findall(r'<tr role="row" data-print-job=.*?</tr>', self.print_page(client), re.S):
+            data = dict(re.findall(r'data-([a-z-]+)="([^"]*)"', html.split('>')[0]))
+            jobs.append({'id': data['print-job'], **{key: data[key] for key in ['version', 'status', 'revision', 'name']},
+                         'html': html, 'hints': re.findall(r'data-print-hint="([a-z]+)"', html)})
+        return jobs
+
+    def own_prints(self, client):
+        html = self.print_page(client)
+        return [(status, item) for status, item in
+                re.findall(r'<li data-own-job="[a-f0-9]{32}" data-status="([a-z]+)">(.*?)</li>', html, re.S)]
+
+    def print_step(self, client, action, **fields):
+        [job] = self.print_queue(client)
+        self.json(self.print_action(client, action, job, **fields))
+        return self.print_queue(client)
+
+    def store_change(self, client, method, revision, owner=None, body=None, **query):
+        if owner:
+            query['_sso_owner'] = owner
+        return self.raw(client, method, '/store.php?' + urlencode(query), body, {'If-Match': '"' + revision + '"'})
+
+    def test_print_queue_workflow_without_account_rights(self):
+        self.seed_permissions(self.print_rule())
+        learner = self.login()
+        maker = self.login(UM, ['ROLE_STUDENT'], [MAKER])
+        self.json(self.upload(learner), 201)
+        self.json(self.raw(learner, 'POST', '/store.php?folder=Teile'), 201)
+        self.json(self.raw(learner, 'POST', '/store.php?path=Teile&fileName=secret.lyl', project('secret')), 201)
+        listing = self.json(self.raw(learner, path='/druck.php?files=' + learner.owner))
+        self.assertEqual({(file['path'], file['fileName']) for file in listing['files']}, {('', 'same.lyl'), ('Teile', 'secret.lyl')})
+        self.json(self.submit_print(learner), 201)
+        self.assertEqual(self.json(self.submit_print(learner), 409)['error'], 'print_already_queued')
+        self.assertNotIn('sso-print-table', self.print_page(learner))
+        [(status, item)] = self.own_prints(learner)
+        self.assertEqual(status, 'submitted')
+        self.assertIn('Bitte &lt;stabil&gt; &amp; glatt', item)
+
+        [job] = self.print_queue(maker)
+        self.assertIn('Fixture 11111111', job['html'])
+        self.json(self.raw(maker, path='/store.php?_sso_owner=' + learner.owner), 403)
+        scope = 'print-' + job['id']
+        self.assertIn('owner=' + scope, job['html'])
+        view = '/store.php?_sso_owner=' + scope
+        shown = self.json(self.raw(maker, path=view))
+        self.assertEqual([(file['fileName'], file['path'], file['revision']) for file in shown['projects']],
+                         [('same.lyl', '', job['revision'])])
+        self.assertEqual((shown['folders'], shown['allFolders']), ([], []))
+        self.assertEqual(self.raw(maker, path=view + '&fileName=same.lyl')[2], project('test'))
+        session = self.json(self.raw(maker, path='/cad-session.php?owner=' + scope)) if (self.private/'app/cad').is_dir() else None
+        if session:
+            self.assertEqual((session['ownerId'], session['canWrite'], session['canDelete']), (scope, False, False))
+        for query in ['&fileName=secret.lyl&path=Teile', '&fileName=secret.lyl', '&path=Teile', '&search=secret', '&all=1',
+                      '&settings=workspace', '&exportFile=a.stl', '&fileName=same.lyl&path=Teile']:
+            self.assertEqual(self.json(self.raw(maker, path=view + query), 403)['error'], 'access_denied', query)
+        self.json(self.store_change(maker, 'POST', job['revision'], scope, project('changed'), fileName='same.lyl'), 403)
+        self.json(self.store_change(maker, 'DELETE', job['revision'], scope, fileName='same.lyl'), 403)
+        self.json(self.raw(learner, path=view), 403)
+        self.json(self.raw(maker, path='/store.php?_sso_owner=print-' + '0' * 32), 404)
+
+        [job] = self.print_step(maker, 'comment', comment='Wand zu dünn')
+        self.assertIn('Wand zu dünn', job['html'])
+        [job] = self.print_step(maker, 'approve')
+        self.assertEqual((job['status'], job['hints']), ('approved', []))
+        self.assertEqual(self.own_prints(learner)[0][0], 'approved')
+        self.assertEqual(self.print_step(maker, 'return'), [])
+        [(status, item)] = self.own_prints(learner)
+        self.assertEqual(status, 'returned')
+        self.assertIn('Wand zu dünn', item)
+        self.json(self.raw(maker, path=view), 403)
+        self.json(self.raw(maker, path=view + '&fileName=same.lyl'), 403)
+        self.json(self.submit_print(learner, comment=''), 201)
+        self.assertEqual(self.print_step(maker, 'finish'), [])
+        self.assertEqual({entry[0] for entry in self.own_prints(learner)}, {'returned', 'done'})
+        audit = [json.loads(line) for line in (self.private/'audit.jsonl').read_text().splitlines()]
+        operations = {(row['operation'], row.get('status')) for row in audit}
+        self.assertLessEqual({('print-approve', 200), ('print-view', 200)}, operations)
+
+    def test_approved_print_locks_the_file(self):
+        self.seed_permissions(*self.ownership_rules(MAKER, ADMIN), self.print_rule(),
+                              ('role:' + self.provider_role('ROLE_TEACHER'), 'role:' + self.provider_role('ROLE_STUDENT'), 'read', 'allow'),
+                              ('role:' + self.provider_role('ROLE_TEACHER'), 'role:' + self.provider_role('ROLE_STUDENT'), 'write', 'allow'))
+        learner = self.login()
+        maker = self.login(UM, ['ROLE_TEACHER'], [MAKER])
+        teacher = self.login(UA, ['ROLE_TEACHER'])
+        for folder in ['A', 'A/B', 'Ziel']:
+            path, _, name = folder.rpartition('/')
+            self.json(self.raw(learner, 'POST', '/store.php?' + urlencode({'path': path, 'folder': name})), 201)
+        target = {'path': 'A/B', 'fileName': 'same.lyl'}
+        locked = self.json(self.raw(learner, 'POST', '/store.php?' + urlencode(target), project('locked')), 201)['project']
+        free = self.json(self.raw(learner, 'POST', '/store.php?path=A&fileName=free.lyl', project('still free')), 201)['project']
+        self.json(self.submit_print(learner, path='A/B'), 201)
+
+        # Still editable before the approval, which only covers the state that was shown.
+        [seen] = self.print_queue(maker)
+        locked = self.json(self.store_change(learner, 'POST', locked['revision'], body=project('second state'), **target))['project']
+        self.assertEqual(self.json(self.print_action(maker, 'approve', seen), 409)['error'], 'print_file_changed')
+        self.print_step(maker, 'approve')
+
+        revision = locked['revision']
+        attempts = [('POST', {**target, 'fileName': name, 'path': path}) for name in ['same.lyl', ' same.lyl', 'same', 'same.LYL', 'SAME.lyl', 'x/same.lyl']
+                    for path in ['A/B', '/A/B/', 'A\\B', ' A / B ', 'A/\u00a0B']]
+        attempts += [('POST', {**target, 'settings': ''}), ('POST', {**target, 'moveTo': 'Ziel'}), ('POST', {**target, 'moveTo': ''}),
+                     ('POST', {**target, 'renameFileTo': 'neu.lyl'}), ('DELETE', target)]
+        for path in ['A', 'A/B', ' A', 'A/', '\u00a0A']:
+            attempts += [('POST', {'path': path, 'renameTo': 'Neu'}), ('POST', {'path': path, 'moveFolderTo': 'Ziel'}),
+                         ('DELETE', {'path': path, 'deleteFolder': '1', 'recursive': '1'})]
+        for client, owner in [(learner, None), (teacher, learner.owner)]:
+            for method, query in attempts:
+                if client is teacher and method == 'DELETE':
+                    continue
+                with self.subTest(owner=owner, method=method, query=query):
+                    body = project('overwrite') if method == 'POST' else None
+                    answer = self.store_change(client, method, revision, owner, body, **query)
+                    self.assertEqual(self.json(answer, 423)['error'], 'print_file_locked')
+        opened = self.raw(learner, path='/store.php?' + urlencode(target))
+        self.assertEqual((opened[2], opened[1].get('x-sso-print-locked')), (project('second state'), '1'))
+
+        # Neither a missing or stale revision nor another file aimed at its name replaces the approved file.
+        stray = self.json(self.raw(learner, 'POST', '/store.php?fileName=same.lyl', project('stray file')), 201)['project']
+        sibling = self.json(self.raw(learner, 'POST', '/store.php?path=A/B&fileName=other.lyl', project('sibling')), 201)['project']
+        unchanged = lambda: self.raw(learner, path='/store.php?' + urlencode(target))
+        before = (unchanged()[2], unchanged()[1].get('etag'))
+        for extra in [{}, {'overwrite': '1'}]:
+            for headers in [{}, {'If-Match': '*'}, {'If-Match': '"1-1"'}, {'If-Match': 'W/"' + revision + '"'}]:
+                for method, query in [('POST', target), ('DELETE', target), ('POST', {**target, 'renameFileTo': 'neu.lyl'}),
+                                      ('POST', {**target, 'moveTo': 'Ziel'})]:
+                    self.raw(learner, method, '/store.php?' + urlencode({**query, **(extra if method == 'POST' else {})}),
+                             project('replaced') if query == target and method == 'POST' else None, headers)
+                    self.assertEqual((unchanged()[2], unchanged()[1].get('etag')), before, (method, query, headers, extra))
+            for source, query in [(stray, {'fileName': 'same.lyl', 'moveTo': 'A/B'}),
+                                  (sibling, {'path': 'A/B', 'fileName': 'other.lyl', 'renameFileTo': 'same.lyl'}),
+                                  (sibling, {'path': 'A/B', 'fileName': 'other.lyl', 'renameFileTo': 'SAME.lyl'}),
+                                  (sibling, {'path': 'A/B', 'fileName': 'other.lyl', 'copyTo': 'same.lyl'})]:
+                self.store_change(learner, 'POST', source['revision'], **{**query, **extra})
+                self.assertEqual((unchanged()[2], unchanged()[1].get('etag')), before, (query, extra))
+
+        # Other files and copies stay available; the supervision may save, but not move the queued file away.
+        self.json(self.store_change(learner, 'POST', revision, copyTo='kopie.lyl', **target), 201)
+        self.json(self.store_change(learner, 'POST', free['revision'], body=project('free again'), path='A', fileName='free.lyl'))
+        self.json(self.raw(learner, 'POST', '/store.php?path=A&folder=Neu'), 201)
+        self.json(self.store_change(maker, 'POST', revision, learner.owner, renameFileTo='neu.lyl', **target), 423)
+        saved = self.json(self.store_change(maker, 'POST', revision, learner.owner, project('corrected by maker'), **target))['project']
+        self.json(self.store_change(learner, 'POST', saved['revision'], body=project('again'), **target), 423)
+        [job] = self.print_queue(maker)
+        self.assertEqual((job['status'], job['hints']), ('approved', ['changed']))
+
+        # Taking back the approval, returning and finishing unlock the file.
+        self.assertEqual(self.print_step(maker, 'release')[0]['status'], 'submitted')
+        for action in ['finish', 'return']:
+            saved = self.json(self.store_change(learner, 'POST', saved['revision'], body=project('free ' + action), **target))['project']
+            self.print_step(maker, 'approve')
+            self.json(self.store_change(learner, 'DELETE', saved['revision'], **target), 423)
+            self.assertEqual(self.print_step(maker, action), [])
+            self.assertNotIn('x-sso-print-locked', self.raw(learner, path='/store.php?' + urlencode(target))[1])
+            if action == 'finish':
+                self.json(self.submit_print(learner, path='A/B'), 201)
+        # Without a rule for the supervision nobody could unlock a file, so nothing is locked.
+        self.json(self.submit_print(learner, path='A/B'), 201)
+        self.print_step(maker, 'approve')
+        self.seed_permissions(*self.ownership_rules(MAKER))
+        self.json(self.store_change(learner, 'DELETE', saved['revision'], **target))
+
+    def test_print_queue_permissions(self):
+        # Editing foreign accounts does not include the queue, and the queue does not include foreign accounts.
+        self.seed_permissions(*self.ownership_rules(MAKER))
+        learner = self.login()
+        maker = self.login(UM, ['ROLE_TEACHER'], [MAKER])
+        mentor = self.login(UA, ['ROLE_TEACHER'], ['mentors'])
+        self.json(self.raw(sso.Client(self), path='/druck.php'), 401)
+        self.json(self.raw(maker, path='/druck.php'), 404)
+        self.json(self.submit_print(learner), 404)
+        self.seed_permissions(*self.ownership_rules(MAKER), self.print_rule('mentors'))
+        for client in [learner, mentor]:
+            self.json(self.upload(client), 201)
+        self.json(self.submit_print(mentor, learner.owner), 403)
+        self.json(self.raw(mentor, path='/druck.php?files=' + learner.owner), 403)
+        self.json(self.submit_print(maker, learner.owner), 201)
+        self.assertEqual(self.print_queue(maker), [])
+        self.assertEqual(len(self.own_prints(maker)), 1)
+        [job] = self.print_queue(mentor)
+        self.assertIn('eingereicht von Fixture 33333333', job['html'])
+        for client in [learner, maker]:
+            for action in ['approve', 'release', 'comment', 'return', 'finish', 'move']:
+                self.json(self.print_action(client, action, job, comment='x', before=''), 403)
+            self.json(self.raw(client, path='/store.php?_sso_owner=print-' + job['id']), 403)
+
+        body = urlencode({'id': job['id'], 'version': job['version'], 'revision': job['revision']})
+        form = {'Content-Type': 'application/x-www-form-urlencoded'}
+        self.json(self.raw(mentor, 'POST', '/druck.php?action=approve', body, form, protect=False), 403)
+        self.json(self.raw(mentor, 'POST', '/druck.php?action=approve', body, form | {'Origin': 'https://foreign.invalid'}), 403)
+        self.assertEqual(self.print_queue(mentor)[0]['status'], 'submitted')
+        # The supervision may handle its own files.
+        self.json(self.print_action(mentor, 'finish', job))
+        self.json(self.submit_print(mentor), 201)
+        self.assertEqual(self.print_step(mentor, 'approve')[0]['status'], 'approved')
+        self.seed_permissions(*self.ownership_rules(MAKER), self.print_rule('mentors'),
+                              ('role:' + self.provider_role('ROLE_TEACHER'), '', 'print', 'deny'))
+        self.assertEqual(self.print_queue(mentor), [])
+        self.assertEqual(self.print_page(learner).count('data-own-job'), 1)
+
+    def test_print_queue_order_limits_and_retention(self):
+        self.seed_permissions(self.print_rule())
+        learner = self.login()
+        makers = [self.login(UM, ['ROLE_TEACHER'], [MAKER]), self.login(UA, ['ROLE_TEACHER'], [MAKER])]
+        names = [f'teil-{number}.lyl' for number in range(11)]
+        for name in names:
+            self.json(self.upload(learner, name=name), 201)
+        self.json(self.submit_print(learner, fileName=names[0], comment='x' * 1001), 400)
+        self.json(self.submit_print(learner, fileName=names[0], comment='x\r\n' * 500), 201)
+        for path, name in [('..', names[1]), ('', '../' + names[1]), ('.thumbnails', 'a.lyl'), ('', 'a.stl')]:
+            self.json(self.submit_print(learner, path=path, fileName=name), 400)
+        self.json(self.submit_print(learner, fileName='absent.lyl'), 404)
+        for name in names[1:10]:
+            self.json(self.submit_print(learner, fileName=name), 201)
+        self.assertEqual(self.json(self.submit_print(learner, fileName=names[10]), 409)['error'], 'print_account_limit')
+
+        order = lambda: [job['name'] for job in self.print_queue(makers[1])]
+        self.assertEqual(order(), names[:10])
+        jobs = self.print_queue(makers[0])
+        self.assertEqual(self.print_action(makers[0], 'move', jobs[9], before=jobs[0]['id'])[0], 204)
+        self.assertEqual(self.print_action(makers[1], 'move', jobs[1], before='')[0], 204)
+        self.assertEqual(order(), [names[9], names[0], *names[2:9], names[1]])
+        for before in ['0' * 32, jobs[2]['id']]:
+            self.json(self.print_action(makers[0], 'move', jobs[2], before=before), 409)
+        with ThreadPoolExecutor(2) as pool:
+            results = list(pool.map(lambda client: self.print_action(client, 'approve', jobs[0]), makers))
+        self.assertEqual(sorted(result[0] for result in results), [200, 409])
+        self.json(self.print_action(makers[0], 'return', self.print_queue(makers[0])[0]))
+        self.json(self.print_action(makers[0], 'move', jobs[9], before=''), 409)
+
+        now = int(time.time())
+        for path in (self.private/'print-jobs').glob('*.json'):
+            if path.stem != 'order':
+                record = json.loads(path.read_text())
+                record['statusAt'] = now - 30 * 86400 - 1
+                path.write_text(json.dumps(record))
+        self.assertEqual(len(self.print_queue(makers[0])), 9)
+        self.assertFalse((self.private/'print-jobs'/(jobs[9]['id'] + '.json')).exists())
+        self.assertEqual(self.raw(learner, path='/store.php?fileName=' + names[9])[2], project('test'))
+
+        # A missing file stays listed until the supervision removes it.
+        first = next(job for job in self.print_queue(makers[0]) if job['name'] == names[2])
+        self.json(self.store_change(learner, 'DELETE', first['revision'], fileName=names[2]))
+        missing = next(job for job in self.print_queue(makers[0]) if job['name'] == names[2])
+        self.assertEqual((missing['hints'], missing['revision']), (['missing'], ''))
+        self.json(self.print_action(makers[0], 'approve', missing), 409)
+        self.json(self.print_action(makers[0], 'return', missing))
+
+    def test_print_queue_needs_a_rule(self):
+        operator = self.login(UA, [self.rights_admin_role])
+        learner = self.login()
+        maker = self.login(UM, ['ROLE_TEACHER'], [MAKER])
+        has_cad = (self.private/'app/cad').is_dir()
+        def labels(client):
+            page = client.request('/konto/' if has_cad else '/index.php')
+            self.assertEqual(page[0], 200)
+            return re.findall(rb'href="/druck.php">([^<]+)<', page[2])
+        self.assertEqual(labels(learner), [])
+        self.change_rule(operator, 'print', 'group:' + self.provider_group(MAKER))
+        self.assertEqual((labels(learner), labels(maker)), ([b'Zum Drucken einreichen'], [b'Druckwarteliste']))
+        self.assertIn('Druckwarteliste betreuen', self.raw(operator, path='/rechte.php')[2].decode())
 
     def test_permission_rules_for_templates_and_mcp(self):
         operator = self.login(UA, [self.rights_admin_role])

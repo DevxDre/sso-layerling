@@ -16,7 +16,7 @@
   }
   const actor = context.userId;
   const selected = context.selected;
-  if (!selected || !/^[a-f0-9]{32}$/.test(selected.userId) || !Array.isArray(context.owners)) {
+  if (!selected || !/^(?:print-)?[a-f0-9]{32}$/.test(selected.userId) || !Array.isArray(context.owners)) {
     throw new Error('Invalid CAD owner');
   }
   const owner = selected.userId;
@@ -26,6 +26,8 @@
   let canWrite = selected.canWrite === true;
   let canDelete = selected.canDelete === true;
   root.dataset.ssoCanDelete = String(canDelete);
+  // A reload inside the editor continues with the working copy instead.
+  if (context.openFile && !new URLSearchParams(location.search).has('editor')) root.dataset.ssoOpenFile = JSON.stringify(context.openFile);
   const csrf = context.csrfToken;
   // Keep existing personal work copies and isolate foreign work copies by actor and owner.
   const prefix = actor === owner ? `sso.cad.v1.${actor}.` : `sso.cad.owner.v1.${actor}.${owner}.`;
@@ -161,6 +163,12 @@
       templates.href = '/vorlagen.php';
       templates.textContent = 'CAD-Vorlagen';
       actions.append(templates);
+    }
+    if (context.printQueueLabel) {
+      const printJobs = document.createElement('a');
+      printJobs.href = '/druck.php';
+      printJobs.textContent = context.printQueueLabel;
+      actions.append(printJobs);
     }
     if (mcpEditorId !== null) {
       const pair = document.createElement('button');
@@ -324,6 +332,17 @@
     })().finally(() => { pendingProbe = null; });
     return pendingProbe;
   }
+  let printLocked = false;
+  function showPrintLock() {
+    let notice = document.getElementById('sso-print-lock');
+    if (!printLocked) { notice?.remove(); return; }
+    if (notice) return;
+    notice = document.createElement('p');
+    notice.id = 'sso-print-lock';
+    notice.setAttribute('role', 'status');
+    notice.textContent = 'Für den Druck freigegeben: nur Ansicht, Änderungen werden nicht auf dem Server gespeichert.';
+    document.body.append(notice);
+  }
   function bindThumbnail(record) {
     if (!record || typeof record.thumbnailUrl !== 'string') return;
     const url = new URL(record.thumbnailUrl, location.href);
@@ -401,6 +420,18 @@
       throw new Error('Request rejected');
     }
     await probe(); // Also reject responses completed after another login/logout.
+    if (response.status === 423) {
+      printLocked = true;
+      showPrintLock();
+      return Response.json({error: 'Diese Datei oder eine Datei in diesem Ordner ist für den Druck freigegeben und deshalb gesperrt.'}, {status: 423});
+    }
+    // A design downloads before its editor appears, so the answer is kept until the editor is there.
+    if (request.method === 'GET' && url.searchParams.get('fileName') && !url.searchParams.has('thumbnail')) {
+      printLocked = response.headers.has('X-SSO-Print-Locked');
+    } else if (request.method === 'POST' && url.searchParams.get('fileName') && response.ok) {
+      printLocked = false; // Saved again, or continued as another file.
+    }
+    showPrintLock();
     if (response.headers.get('content-type')?.includes('application/json') && response.ok) {
       const value = await response.json();
       bindThumbnail(value.project);

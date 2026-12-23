@@ -45,3 +45,9 @@ html[data-sso-can-delete="false"] :is(
   [aria-labelledby="empty-project-title"] .dashboard-confirm-cancel,
   [data-sso-delete], .my-shape-tile-action.danger
 ) { display: none !important; }
+#sso-print-lock {
+  position: fixed; inset: auto 8px calc(var(--editor-footer-height) + 8px) auto; z-index: 1000; margin: 0;
+  max-width: min(420px, calc(100vw - 16px)); box-sizing: border-box; padding: 8px 12px; pointer-events: none;
+  border: 1px solid #956000; border-radius: 6px; background: #ffdf8c; color: #382500; font: 13px/1.45 system-ui, sans-serif;
+}
+body:not(:has(.layerling-editor)) #sso-print-lock { display: none; }

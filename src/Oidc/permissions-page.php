@@ -6,10 +6,11 @@ use Sso\Layerling\PermissionRules;
 $escape = static fn(string $value): string => htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 $effects = ['allow' => 'Erlauben', 'deny' => 'Verbieten'];
 $operationLabels = ['read' => 'Lesen', 'write' => 'Bearbeiten', 'delete' => 'Löschen',
-    'publish' => 'Vorlagen verteilen', 'mcp' => 'MCP-Token erstellen'];
+    'publish' => 'Vorlagen verteilen', 'mcp' => 'MCP-Token erstellen',
+    'print' => 'Druckwarteliste betreuen'];
 $forms = [
     'accounts' => ['Zugriff auf fremde Konten', ['read', 'write', 'delete']],
-    'features' => ['Vorlagen und MCP', ['publish', 'mcp']],
+    'features' => ['Vorlagen, Druckwarteliste und MCP', ['publish', 'print', 'mcp']],
 ];
 $action = $submitted['action'] ?? '';
 $submittedOperation = $submitted['operation'] ?? '';
@@ -58,7 +59,7 @@ $backLabel = $hasCad ? 'Zurück zum Konto' : 'Zur Anmeldung';
   <?php if ($error !== null && !in_array($action, ['save-rule', 'remove-rule', 'add-pattern', 'remove-pattern'], true)): ?>
   <p class="sso-status" data-state="error" role="alert" tabindex="-1" autofocus><?= $escape($formError) ?></p>
   <?php endif; ?>
-  <p>Bei mehreren passenden Regeln hat „Verbieten“ Vorrang. Für fremde Konten, Vorlagenverteilung und MCP-Token ist eine passende Freigabe erforderlich.</p>
+  <p>Bei mehreren passenden Regeln hat „Verbieten“ Vorrang. Für fremde Konten, Vorlagenverteilung, Druckwarteliste und MCP-Token ist eine passende Freigabe erforderlich.</p>
   <p class="sso-field-help" id="selector-help">Wähle einen Gruppenaccount (<code>groups:</code>) oder eine Rolle (<code>role:</code>) aus den Vorschlägen. Eine Gruppen-ID kannst du mit <code>group:</code> direkt eingeben.</p>
   <datalist id="selectors">
     <?php foreach ($selectors as $selector => $label): ?>

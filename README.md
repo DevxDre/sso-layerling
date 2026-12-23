@@ -16,8 +16,9 @@ Checkout bleibt dabei unverändert.
 - **Single Sign-on:** Anmeldung über OpenID Connect mit Authorization Code und PKCE; mit konfigurierbarem Anbieterprofil und IServ-Voreinstellung.
 - **Persönliche Projekte:** serverseitiger Speicher mit Dateiverwaltung und getrennten Benutzerbereichen.
 - **Betreuung:** berechtigte Gruppen können Schülerdateien lesen, herunterladen und bearbeiten.
-- **Rechteverwaltung:** eine in der privaten `.env` konfigurierte OIDC-Rolle kann Dateizugriff, Vorlagenverteilung und MCP-Freigaben für Gruppen und Rollen verwalten.
+- **Rechteverwaltung:** eine in der privaten `.env` konfigurierte OIDC-Rolle kann Dateizugriff, Vorlagenverteilung, Druckwarteliste und MCP-Freigaben für Gruppen und Rollen verwalten.
 - **Vorlagen:** CAD-Projekte und Arbeitsaufträge für Lernende bereitstellen.
+- **Druckwarteliste:** Entwürfe zum 3D-Druck einreichen; berechtigte Gruppen ordnen, prüfen und sperren sie bis zum Druck.
 - **Kontrollierte Updates:** festgelegte Quellstände, geprüfte Adapter und Paketmanifeste mit Datei-Prüfsummen.
 
 Gruppenrechte werden aus validierten SSO-Daten abgeleitet. Ein Gruppenname oder eine
@@ -109,6 +110,7 @@ vorgesehenen Pakettypen verwendet.
 | Statischer CAD-Editor | [CAD-Integration](docs/cad-integration.md) |
 | Hosting | [Voraussetzungen](docs/hosting-pruefung.md) |
 | Installation und bestehende Installationen | [Umstellung auf sso-layerling](docs/installation-und-migration.md) |
+| 3D-Druck | [Druckwarteliste](docs/druckwarteliste.md) |
 | SSO-gebundene Editorsteuerung | [MCP-Freigabe und Client](docs/mcp-test.md) |
 
 ## Mitwirken

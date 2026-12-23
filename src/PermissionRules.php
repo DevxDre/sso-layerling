@@ -12,6 +12,7 @@ final class PermissionRules
         'delete' => 'Inhalte löschen',
         'publish' => 'Vorlagen verteilen',
         'mcp' => 'MCP-Token erstellen',
+        'print' => 'Druckwarteliste betreuen',
     ];
     public const PATTERN_MAX_LENGTH = 512;
     private const LIMIT = 131072;
@@ -109,6 +110,13 @@ final class PermissionRules
     }
 
     public function rules(): array { return $this->rules; }
+
+    public function grants(string $operation): bool
+    {
+        return array_any($this->rules, static fn(array $rule): bool =>
+            $rule['operation'] === $operation && $rule['effect'] === 'allow');
+    }
+
     public function patterns(): array { return $this->patterns; }
 
     /** Returns null after saving, a field name for invalid input, or 'form' for other rejections. */

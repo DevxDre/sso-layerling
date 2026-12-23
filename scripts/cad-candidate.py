@@ -97,6 +97,15 @@ PATCHES = {
          '    void createNewDesign();\n', 1),
         ('editorAddress(projectId, options.keepQuery ? window.location.search : undefined)',
          'ssoCadUrl(projectId)', 1),
+        # The bridge names one server file to open, for example from the print queue.
+        ('  /**\n   * A design that is gone has nothing left unsaved:',
+         '  useEffect(() => {\n'
+         '    const requested = document.documentElement.dataset.ssoOpenFile;\n'
+         '    if (!mounted || !requested) return;\n'
+         '    delete document.documentElement.dataset.ssoOpenFile;\n'
+         '    openForEmbedHostRef.current(JSON.parse(requested) as EmbedHostOpenRequest);\n'
+         '  }, [mounted]);\n\n'
+         '  /**\n   * A design that is gone has nothing left unsaved:', 1),
         ('type SharedSearchResult = {\n  query: string;',
          'type SharedSearchResult = {\n  query: string;\n  failed?: boolean;', 1),
         ('          const payload = await response.json() as { projects?: SharedProject[]; folders?: SharedFolder[]; truncated?: boolean };',
