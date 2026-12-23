@@ -24,6 +24,7 @@
       const errors = { 401: "Sitzung abgelaufen. Bitte auf der Startseite erneut anmelden.",
         403: "Für diese Aktion fehlen die Rechte. Bitte die Liste aktualisieren.",
         409: "Die Datei wurde inzwischen geändert. Bitte neu laden.",
+        423: "Diese Datei ist für den Druck freigegeben und deshalb gesperrt.",
         413: "Die Datei überschreitet das Upload-Limit des Servers.",
         503: "Der Speicher ist vorübergehend nicht verfügbar." };
       throw new Error(errors[response.status] || "Die Aktion konnte nicht ausgeführt werden (" + response.status + ").");

@@ -24,6 +24,7 @@ Der Abnahmevertrag für Änderungen an der Profilkonfiguration steht unten.
 
 - Den dokumentierten sporadischen Browserkonflikt beim Kopieren einer Vorlage untersuchen.
 - Neue gehostete MCP-Installationen unter PHP-FPM mit dem jeweiligen OIDC-Profil abnehmen.
+- [Druckwarteliste](druckwarteliste.md) im Makerspace erproben.
 
 ## Datenschutz und zusätzliche Schutzschichten
 

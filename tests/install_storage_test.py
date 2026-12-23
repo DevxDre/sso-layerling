@@ -62,7 +62,7 @@ class StorageInstallTest(unittest.TestCase):
         metadata.write_text(json.dumps(previous))
         # Pre-profile releases embedded the issuer in the private PHP source.
         (private/'app/src/Oidc/Config.php').write_text("<?php class Config { public const ISSUER = 'https://login.example.invalid'; }")
-        for name in ['projects', 'templates']:
+        for name in ['projects', 'templates', 'print-jobs']:
             directory = private/name
             directory.mkdir(exist_ok=True)
             (directory/'keep').write_text(name)
@@ -74,7 +74,7 @@ class StorageInstallTest(unittest.TestCase):
         self.assertEqual(installed['oidcIdentity'], ['https://login.example.invalid', 'iserv:uuid', 'uuid'])
         self.assertEqual(installed['legacyStudentBasis'], {'role': 'ROLE_STUDENT', 'groups': []})
         self.assertEqual((private/'principals.json').read_bytes(), before)
-        for name in ['projects', 'templates']:
+        for name in ['projects', 'templates', 'print-jobs']:
             self.assertEqual((private/name/'keep').read_text(), name)
 
         relative = 'private/app/oidc-profile.json'

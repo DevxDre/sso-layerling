@@ -186,15 +186,11 @@ final class SsoPolicy
         if (!is_string($name) || trim($name) === '' || strlen($name) > 200 || preg_match('/[\x00-\x1f\x7f]/', $name)) {
             $name = null;
         }
-        $classes = $this->principals[$id]['classes'] ?? [];
-        if (!is_array($classes) || !array_is_list($classes)) { $classes = []; }
-        $classes = array_values(array_filter($classes, static fn($value) =>
-            is_string($value) && $value !== '' && strlen($value) <= 200 && !preg_match('/[\x00-\x1f\x7f]/', $value)));
+        $classes = $this->classes($id);
         $label = $name ?? 'Nutzer ' . substr($id, 0, 8);
-        $studentRole = $this->config['studentRoleId'] ?? null;
         return ['userId' => $id, 'label' => $actor === $id ? 'Mein Speicher' : $label,
             'name' => $name, 'classes' => $classes,
-            'hasStudentRole' => $studentRole !== null && in_array($studentRole, $record['roles'], true),
+            'hasStudentRole' => $this->hasStudentRole($id),
             'isSelf' => $actor === $id, 'canWrite' => $this->allowed($actor, $id, 'write'), 'canDelete' => $this->allowed($actor, $id, 'delete')];
     }
 
@@ -205,6 +201,40 @@ final class SsoPolicy
             Gateway::fail(400, 'invalid_owner');
         }
         return $this->ownerRecord($actor, $selected) ?? Gateway::fail(403, 'access_denied');
+    }
+
+    /** Without a rule for the supervision there is no print queue. */
+    public function hasPrintQueue(): bool
+    {
+        return $this->permissions->grants('print');
+    }
+
+    /** Supervision covers the queue only. Editing a queued file still needs the rights for its account. */
+    public function supervisesPrintQueue(string $actor): bool
+    {
+        $record = $this->record($actor);
+        return ($record['enabled'] ?? null) === true && $this->permissions->decision('print', $record) === true;
+    }
+
+    public function classes(string $id): array
+    {
+        $classes = $this->principals[$id]['classes'] ?? [];
+        if (!is_array($classes) || !array_is_list($classes)) { $classes = []; }
+        return array_values(array_filter($classes, static fn($value) =>
+            is_string($value) && $value !== '' && strlen($value) <= 200 && !preg_match('/[\x00-\x1f\x7f]/', $value)));
+    }
+
+    public function hasStudentRole(string $id): bool
+    {
+        $role = $this->config['studentRoleId'] ?? null;
+        return $role !== null && in_array($role, $this->record($id)['roles'] ?? [], true);
+    }
+
+    public function name(string $id): string
+    {
+        $name = $this->principals[$id]['name'] ?? null;
+        return is_string($name) && trim($name) !== '' && strlen($name) <= 200 && !preg_match('/[\x00-\x1f\x7f]/', $name)
+            ? $name : 'Nutzer ' . substr($id, 0, 8);
     }
 
     /** The same authorization snapshot governs owner discovery and file operations. */

@@ -42,9 +42,10 @@ $hasTemplates = $templateAccess !== null && ($templateAccess['teacher'] || $temp
       <button class="sso-button" type="submit">Lokal abmelden</button>
     </form>
   </div>
-  <?php if ($canManagePermissions || $hasTemplates): ?>
+  <?php if ($canManagePermissions || $hasTemplates || $printQueueLabel !== null): ?>
   <nav class="sso-actions" aria-label="Kontonavigation">
     <?php if ($hasTemplates): ?><a class="sso-button" href="/vorlagen.php">CAD-Vorlagen</a><?php endif; ?>
+    <?php if ($printQueueLabel !== null): ?><a class="sso-button" href="/druck.php"><?= $printQueueLabel ?></a><?php endif; ?>
     <?php if ($canManagePermissions): ?><a class="sso-button" href="/rechte.php">Rechte verwalten</a><?php endif; ?>
   </nav>
   <?php endif; ?>

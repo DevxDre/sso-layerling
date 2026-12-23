@@ -12,6 +12,7 @@ final class Gateway
     private Policy|SsoPolicy $policy;
     private readonly NativeSession $native;
     private readonly string $sources;
+    private ?PrintQueue $printQueue = null;
 
     public function __construct(private readonly string $private, private readonly ?StorageConfig $storage = null)
     {
@@ -132,7 +133,13 @@ final class Gateway
         }
         $actor = $_SESSION['userId'];
         $policy = new SsoPolicy($this->private, $this->config);
-        $owner = $policy->owner($actor, $_GET['owner'] ?? $actor);
+        $selected = $_GET['owner'] ?? $actor;
+        if (PrintQueue::isScope($selected)) {
+            PrintQueue::view($this->private, $policy, $actor, $selected);
+            $owner = ['userId' => $selected, 'canWrite' => false, 'canDelete' => false];
+        } else {
+            $owner = $policy->owner($actor, $selected);
+        }
         header('Content-Type: application/json; charset=utf-8');
         echo json_encode(['userId'=>$actor, 'csrfToken'=>$_SESSION['csrf'],
             'ownerId'=>$owner['userId'], 'canWrite'=>$owner['canWrite'], 'canDelete'=>$owner['canDelete'],
@@ -204,6 +211,120 @@ final class Gateway
         exit;
     }
 
+    public function printJobs(): never
+    {
+        if ($this->storage === null) {
+            self::fail(404, 'not_found');
+        }
+        $this->authenticate();
+        $method = $this->method(['GET', 'POST']);
+        $actor = $_SESSION['userId'];
+        $policy = new SsoPolicy($this->private, $this->config);
+        $accounts = array_column($policy->owners($actor), null, 'userId');
+        if (!$policy->hasPrintQueue()) {
+            self::fail(404, 'not_found');
+        }
+        $supervisor = $policy->supervisesPrintQueue($actor);
+        $queue = new PrintQueue($this->private, $this->data, true);
+        if ($method === 'POST') {
+            $action = $_GET['action'] ?? null;
+            if (array_keys($_GET) !== ['action'] || (!in_array($action, ['submit', 'move'], true) && !PrintQueue::isAction($action))) {
+                self::fail(400, 'invalid_operation');
+            }
+            if ($action === 'submit') {
+                $owner = $_POST['owner'] ?? null;
+                if (!is_string($owner) || ($accounts[$owner]['canWrite'] ?? false) !== true) {
+                    self::fail(403, 'access_denied');
+                }
+            } elseif (!$supervisor) {
+                self::fail(403, 'access_denied');
+            } else {
+                $job = $queue->get($_POST['id'] ?? null);
+                $owner = $job['owner'];
+            }
+            if ($owner !== $actor) {
+                Audit::begin($this->private, $actor, $owner, 'print-' . $action);
+            }
+            if ($action === 'move') {
+                $queue->move($job, $_POST['before'] ?? null);
+                http_response_code(204);
+                exit;
+            }
+            $result = $action === 'submit' ? ['id' => $queue->submit($actor, $owner, $_POST)]
+                : ['version' => $queue->change($job, $action, $_POST)];
+            http_response_code($action === 'submit' ? 201 : 200);
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode($result, JSON_THROW_ON_ERROR), "\n";
+            exit;
+        }
+        if (array_keys($_GET) === ['files']) {
+            $owner = $_GET['files'];
+            if (!is_string($owner) || ($accounts[$owner]['canWrite'] ?? false) !== true) {
+                self::fail(403, 'access_denied');
+            }
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode($queue->files($owner), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE), "\n";
+            exit;
+        }
+        if ($_GET !== []) {
+            self::fail(400, 'invalid_operation');
+        }
+        $jobs = $queue->jobs();
+        $queued = $supervisor ? array_filter($jobs, PrintQueue::isOpen(...)) : [];
+        $own = array_filter($jobs, static fn(array $job): bool => $job['owner'] === $actor
+            || ($job['submitter'] === $actor && isset($accounts[$job['owner']])));
+        $csrf = $_SESSION['csrf'];
+        $hasCad = is_file($this->sources . '/cad/index.html');
+        header("Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'");
+        // Same-origin JS POSTs need the configured Origin, not Origin:null.
+        header('Referrer-Policy: same-origin');
+        header('Content-Type: text/html; charset=utf-8');
+        require __DIR__ . '/print-page.php';
+        exit;
+    }
+
+    /** Serves only the queued file, as if it were the single project of a storage. */
+    private function viewPrintJob(array $job, string $operation): void
+    {
+        $query = array_filter($_GET, static fn(string $value): bool => $value !== '');
+        if ($operation !== 'read' || array_diff(array_keys($query), ['fileName', 'thumbnail', 'v']) !== []
+            || ($query !== [] && ($query['fileName'] ?? null) !== $job['fileName'])) {
+            self::fail(403, 'access_denied');
+        }
+        if ($query !== []) {
+            $_GET = ['path' => $job['path']] + $query;
+            return;
+        }
+        $projects = $job['record'] === null ? [] : [$job['record']];
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(['enabled' => true, 'path' => '', 'total' => count($projects), 'folders' => [], 'allFolders' => [],
+            'projects' => $projects], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE), "\n";
+        exit;
+    }
+
+    /** An approved print job locks its file; the supervision may still save it where it may edit the account. */
+    private function guardPrintJobs(string $actor, string $owner, string $method): void
+    {
+        $changes = $method !== 'GET' && ($_GET['settings'] ?? '') === '';
+        $opens = $method === 'GET' && ($_GET['fileName'] ?? '') !== '' && !isset($_GET['thumbnail']);
+        if ($this->storage === null || (!$changes && !$opens) || !$this->policy->hasPrintQueue()) {
+            return;
+        }
+        $maySave = $this->policy->supervisesPrintQueue($actor);
+        $queue = new PrintQueue($this->private, $this->data, false);
+        if ($opens) {
+            if (!$maySave && $queue->isApproved($owner, $_GET['path'] ?? '', $_GET['fileName'])) {
+                header('X-SSO-Print-Locked: 1');
+            }
+            return;
+        }
+        if ($queue->blocks($owner, $method, $_GET, $_SERVER['HTTP_IF_MATCH'] ?? '', $maySave)) {
+            self::fail(423, 'print_file_locked');
+        }
+        // Keep the shared lock until the store has finished writing.
+        $this->printQueue = $queue;
+    }
+
     private function destroySession(): void
     {
         $this->native->revoke();
@@ -262,15 +383,25 @@ final class Gateway
         $this->policy = $this->authorization();
         $this->policy->requireActor($actor);
         $owner = $_GET['_sso_owner'] ?? $actor;
+        $job = null;
+        if ($this->storage !== null && PrintQueue::isScope($owner)) {
+            $job = PrintQueue::view($this->private, $this->policy, $actor, $owner);
+            $owner = $job['owner'];
+        }
         if (!is_string($owner) || preg_match('/^[a-f0-9]{32}$/D', $owner) !== 1) {
             self::fail(400, 'invalid_owner');
         }
         unset($_GET['_sso_owner']);
         $operation = Operation::classify($method, $_GET);
         if ($owner !== $actor) {
-            Audit::begin($this->private, $actor, $owner, $operation);
+            Audit::begin($this->private, $actor, $owner, $job === null ? $operation : 'print-view');
         }
-        $this->policy->authorize($actor, $owner, $operation);
+        if ($job === null) {
+            $this->policy->authorize($actor, $owner, $operation);
+            $this->guardPrintJobs($actor, $owner, $method);
+        } else {
+            $this->viewPrintJob($job, $operation);
+        }
         $userRoot = $this->data . '/' . $owner;
         if (is_link($userRoot) || (!is_dir($userRoot) && !mkdir($userRoot, 0700))
             || realpath($userRoot) !== $userRoot || !is_writable($userRoot)) {

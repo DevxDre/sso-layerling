@@ -30,6 +30,8 @@ async function navigate(path){await command('Page.navigate',{url:fixture.origin+
 async function checkNarrowPage() {
   for (const width of [320, 390]) {
     await command('Emulation.setDeviceMetricsOverride', {width, height:844, deviceScaleFactor:1, mobile:false});
+    // The logo may be ready before the page is; measure the finished layout.
+    await waitFor("document.readyState === 'complete' && innerWidth === " + width, 'page loaded at ' + width + 'px');
     assert.equal(await evaluate('document.documentElement.scrollWidth'), width, 'page fits at ' + width + 'px');
   }
 }
@@ -194,6 +196,137 @@ async function testMcp() {
   process.stdout.write('CAD_MCP_BROWSER_OK\n');
 }
 
+async function testPrintJobs() {
+  const screenshot = async name => {
+    if (!process.env.SSO_CAD_SCREENSHOTS) return;
+    const shot = await command('Page.captureScreenshot', {format: 'png'});
+    await writeFile(join(process.env.SSO_CAD_SCREENSHOTS, name + '.png'), Buffer.from(shot.data, 'base64'));
+  };
+  const wide = () => command('Emulation.setDeviceMetricsOverride', {width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false});
+  const open = async account => {
+    await cookies(account);
+    await command('Page.navigate', {url: fixture.origin + '/druck.php'});
+    await waitFor("location.pathname === '/druck.php' && document.readyState === 'complete'", 'print page');
+  };
+  const row = name => `[...document.querySelectorAll('[data-print-job]')].find(row => row.dataset.name === ${JSON.stringify(name)})`;
+  const act = async (name, action, done) => {
+    await evaluate(`(window.confirm = () => true, ${row(name)}.querySelector('[data-print-action=${action}]').click())`);
+    await waitFor(`document.readyState === 'complete' && (${done})`, action + ' saved');
+  };
+  const order = () => evaluate("[...document.querySelectorAll('[data-print-job]')].map(row => row.dataset.name)");
+  const editor = "document.querySelector('.editor-body') !== null && location.search.includes('editor=1')";
+
+  stage = 'create designs';
+  await waitFor("Array.from(document.querySelectorAll('button')).some(b=>/create new 3d design|neuen 3d.*(?:anlegen|erstellen)/i.test(b.textContent))", 'create control');
+  await evaluate("Array.from(document.querySelectorAll('button')).find(b=>/create new 3d design|neuen 3d.*(?:anlegen|erstellen)/i.test(b.textContent)).click()");
+  await waitFor(editor, 'editor opened');
+  const list = "(await (await fetch('/store.php')).json()).projects";
+  await waitFor(list + '?.length === 1', 'new design saved');
+  const first = await evaluate(list + '[0]');
+  await addBox(0.52);
+  await waitFor(`${list}[0].revision !== ${JSON.stringify(first.revision)}`, 'box saved');
+  const name = first.fileName;
+  const project = await evaluate(list + '[0]');
+  assert.equal(await evaluate(`(await fetch('/store.php?' + new URLSearchParams({fileName: ${JSON.stringify(name)}, copyTo: 'Kopie'}), {method: 'POST', headers: {'If-Match': '"${project.revision}"'}})).status`), 201);
+  assert.equal(await evaluate("(await fetch('/store.php?folder=Teile', {method: 'POST'})).status"), 201);
+  const copy = await evaluate(`${list}.find(item => item.fileName === 'Kopie.lyl')`);
+  assert.equal(await evaluate(`(await fetch('/store.php?fileName=Kopie.lyl&moveTo=Teile', {method: 'POST', headers: {'If-Match': '"${copy.revision}"'}})).ok`), true);
+
+  stage = 'submit from the page';
+  await openFooter();
+  await evaluate("document.querySelector('#sso-cad-nav a[href=\"/druck.php\"]').click()");
+  for (const [count, fileName] of [[1, name], [2, 'Kopie.lyl']]) {
+    const files = "document.querySelector('[data-print-files]')";
+    await waitFor(`location.pathname === '/druck.php' && ${files}?.options.length === 3`, 'own files are listed');
+    await evaluate(`(() => {
+      ${files}.selectedIndex = [...${files}.options].findIndex(option => option.dataset.fileName === ${JSON.stringify(fileName)});
+      document.querySelector('#submit-print [name=comment]').value = 'Bitte stabil drucken.';
+      document.getElementById('submit-print').requestSubmit();
+    })()`);
+    await waitFor(`document.readyState === 'complete' && document.querySelectorAll('[data-own-job]').length === ${count}`, 'submission is shown');
+  }
+  assert.equal(await evaluate("document.querySelector('.sso-print-table')"), null, 'learners do not see the queue');
+  await evaluate("[...document.querySelectorAll('[data-own-job]')].find(item => item.textContent.includes('Kopie.lyl')).querySelector('[data-print-open]').click()");
+  await waitFor(editor, 'file in a folder opens by itself');
+  await open(fixture.cookies);
+  await checkNarrowPage();
+  await screenshot('einreichen-schmal');
+  await wide();
+
+  stage = 'supervision table';
+  await open(fixture.makerCookies);
+  assert.deepEqual(await order(), [name, 'Kopie.lyl']);
+  await waitFor("[...document.querySelectorAll('.sso-print-table img')].length === 2 && [...document.querySelectorAll('.sso-print-table img')].every(image => image.naturalWidth > 0)", 'thumbnails');
+  const box = await evaluate("(() => { const at = [...document.querySelectorAll('[data-print-handle]')].map(handle => handle.getBoundingClientRect()); return at.map(rect => [rect.x + rect.width / 2, rect.y + rect.height / 2]); })()");
+  const mouse = (type, [x, y], buttons) => command('Input.dispatchMouseEvent', {type, x, y, button: 'left', buttons, clickCount: 1});
+  await mouse('mousePressed', box[0], 1);
+  await mouse('mouseMoved', [box[0][0], box[1][1] - 20], 1);
+  await mouse('mouseMoved', [box[1][0], box[1][1] + 40], 1);
+  await mouse('mouseReleased', [box[1][0], box[1][1] + 40], 0);
+  await waitFor("document.getElementById('queue-status').dataset.state === 'success'", 'order saved');
+  await open(fixture.makerCookies);
+  assert.deepEqual(await order(), ['Kopie.lyl', name], 'dragged order survives a reload');
+  await evaluate(`(() => { const handle = ${row(name)}.querySelector('[data-print-handle]'); handle.focus(); handle.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowUp', bubbles: true})); })()`);
+  await waitFor("document.getElementById('queue-status').dataset.state === 'success'", 'keyboard order saved');
+  assert.equal(await evaluate(`document.activeElement === ${row(name)}.querySelector('[data-print-handle]')`), true, 'the handle keeps the focus');
+  // The comment is still unsaved when the approval is clicked.
+  await evaluate(`(() => { const field = ${row(name)}.querySelector('textarea'); field.value = 'Mit Stützen drucken.'; field.dispatchEvent(new Event('input', {bubbles: true})); })()`);
+  await act(name, 'approve', row(name) + "?.dataset.status === 'approved'");
+  assert.equal(await evaluate(row(name) + ".querySelector('textarea').value"), 'Mit Stützen drucken.');
+  assert.deepEqual(await order(), [name, 'Kopie.lyl']);
+  await screenshot('warteliste');
+  await checkNarrowPage();
+  await screenshot('warteliste-schmal');
+  await wide();
+
+  stage = 'view only for the supervision';
+  await evaluate(row(name) + ".querySelector('[data-print-open]').click()");
+  await waitFor(editor, 'queued file opens by itself');
+  assert.match(await evaluate('location.search'), /owner=print-[a-f0-9]{32}/);
+  assert.match(await evaluate("document.querySelector('#sso-cad-footer > details > summary').textContent"), /nur Ansicht/);
+  await screenshot('nur-ansicht');
+  await addBox(0.6);
+  await delay(4000);
+  assert.equal(await evaluate("(await (await fetch('/store.php')).json()).projects[0].revision"), project.revision, 'viewing never changes the file');
+  assert.equal(await evaluate('document.documentElement.dataset.ssoCad'), 'ready', 'a refused save keeps the view open');
+  await command('Page.reload');
+  await waitFor("document.readyState === 'complete' && document.documentElement.dataset.ssoCad === 'ready' && " + editor, 'view survives a reload');
+
+  stage = 'approved file is locked for its owner';
+  await open(fixture.cookies);
+  await waitFor("document.querySelectorAll('[data-own-job][data-status=approved]').length === 1", 'owner sees the approval');
+  await evaluate("document.querySelector('[data-own-job][data-status=approved] [data-print-open]').click()");
+  await waitFor(editor + " && document.getElementById('sso-print-lock') !== null", 'lock notice in the editor');
+  await addBox(0.6);
+  await delay(4000);
+  const revision = `(await (await fetch('/store.php')).json()).projects.find(project => project.fileName === ${JSON.stringify(name)}).revision`;
+  assert.equal(await evaluate(revision), project.revision, 'the owner cannot save');
+  assert.equal(await evaluate("(await fetch('/store.php?settings=default', {method: 'POST', body: '{}'})).ok"), true);
+  assert.equal(await evaluate("document.getElementById('sso-print-lock') !== null"), true, 'saving settings keeps the lock notice');
+  await screenshot('gesperrt');
+
+  stage = 'temporary release';
+  await open(fixture.makerCookies);
+  await act(name, 'release', row(name) + "?.dataset.status === 'submitted'");
+  await open(fixture.cookies);
+  await evaluate(`[...document.querySelectorAll('[data-own-job]')].find(item => item.textContent.includes(${JSON.stringify(name)})).querySelector('[data-print-open]').click()`);
+  await waitFor(editor, 'released file opens');
+  assert.equal(await evaluate("document.getElementById('sso-print-lock')"), null);
+  await addBox(0.6);
+  await waitFor(revision + ' !== ' + JSON.stringify(project.revision), 'released file can be saved');
+
+  stage = 'return and finish';
+  await open(fixture.makerCookies);
+  assert.equal(await evaluate(row(name) + ".querySelector('[data-print-hint=changed]') !== null"), true, 'the new save is shown for the next check');
+  await act(name, 'return', "document.querySelectorAll('[data-print-job]').length === 1");
+  await act('Kopie.lyl', 'finish', "document.querySelectorAll('[data-print-job]').length === 0");
+  await open(fixture.cookies);
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-own-job]')].map(item => item.dataset.status).sort()"), ['done', 'returned']);
+  assert.equal(await evaluate("document.querySelector('[data-status=returned] .sso-instructions').textContent"), 'Mit Stützen drucken.');
+  assert.deepEqual(errors, [], 'no uncaught browser errors');
+  process.stdout.write('PRINT_JOBS_BROWSER_OK\n');
+}
+
 try{
   let port;for(let i=0;i<100;i++){try{port=Number((await readFile(join(profile,'DevToolsActivePort'),'utf8')).split('\n')[0]);break;}catch{await delay(100);}}
   assert.ok(port,'Chrome debug port');
@@ -233,6 +366,8 @@ try{
       ws.addEventListener('close', resolve, {once: true});
       demoStop.signal.addEventListener('abort', resolve, {once: true});
     });
+  } else if (fixture.print) {
+    await testPrintJobs();
   } else if (fixture.mcp) {
     await testMcp();
   } else {

@@ -19,6 +19,9 @@ sie überall umzubenennen.
 | Schülerzuordnung | Einstufung eines Eigentümers anhand der zuletzt gespeicherten SSO-Claims. Sie bleibt nach der aktuellen Entscheidung bis zu dessen nächster Anmeldung bestehen. |
 | Sitzung | Serverseitig geprüfter Anmeldezustand mit Ablauf, Geltungsbereich und Widerruf. Eine sichtbare Profilanzeige oder ein MCP-Token allein ersetzt keine gültige Sitzung. |
 | Vorlage / Arbeitsauftrag | Für Lernende bereitgestelltes CAD-Projekt beziehungsweise zugehörige Aufgabenbeschreibung. Die Veröffentlichung eines Projekts ist ein Snapshot; Lernende arbeiten an einer eigenen Kopie. |
+| Einreichung (3D-Druck) | Verweis auf eine Projektdatei mit Kommentar und Stand der Prüfung. Sie enthält keine Kopie des Entwurfs. |
+| Freigabe (3D-Druck) | Geprüfter Stand einer Einreichung. Bis zur Rücknahme, Rückgabe oder Fertigstellung ist die Datei gesperrt. |
+| Druckwarteliste | Geordnete Liste der offenen Einreichungen. Nur Konten mit dem Recht „Druckwarteliste betreuen“ sehen und bearbeiten sie. |
 | Kandidatenpaket | Lokal gebautes Paket für Prüfungen. Ein erfolgreicher Paketbau bedeutet weder Installation noch produktive Freigabe. |
 | Deployment | Konkrete Bereitstellung mit eigener privater Konfiguration, öffentlichem Webverzeichnis und privaten Laufzeitdaten. Eine öffentliche Beispielkonfiguration ist kein Deployment-Nachweis. |
 

@@ -34,7 +34,7 @@ class CadHTTPTest(base.IntegratedStorageTest):
         if OPTIONS.candidate:
             shutil.copytree(OPTIONS.candidate/'private/app/cad',cls.cad,dirs_exist_ok=True)
             for p in (OPTIONS.candidate/'public').iterdir():
-                if p.name in ['index.php','_sso.php','auth','store.php','session.php','owners.php','files.php','files','konto','files.js','files.css','vorlagen.php','vorlagen.js','rechte.php','.sso-layerling-sso-test','cad-session.php']:continue
+                if p.name in ['index.php','_sso.php','auth','store.php','session.php','owners.php','files.php','files','konto','files.js','files.css','vorlagen.php','vorlagen.js','druck.php','druck.js','rechte.php','.sso-layerling-sso-test','cad-session.php']:continue
                 if p.is_dir():shutil.copytree(p,cls.runtime/'public'/p.name,dirs_exist_ok=True)
                 else:shutil.copyfile(p,cls.runtime/'public'/p.name)
         else:
@@ -167,6 +167,17 @@ class CadHTTPTest(base.IntegratedStorageTest):
                                     capture_output=True, timeout=105)
         self.assertEqual(result.returncode, 0, (result.stdout + result.stderr)[-3000:])
         self.assertIn('CAD_MCP_BROWSER_OK', result.stdout)
+    @unittest.skipUnless(OPTIONS.candidate, 'Pass the verified real candidate to exercise Chromium')
+    def test_print_queue_browser(self):
+        self.seed_permissions(self.print_rule(base.MAKER))
+        learner = self.login(display_name='Änne Muster')
+        maker = self.login(base.UM, ['ROLE_STUDENT'], [base.MAKER], display_name='Klara Betreuung')
+        payload = {'origin': self.origin, 'cookies': learner.cookies, 'makerCookies': maker.cookies, 'print': True}
+        result = subprocess.run(['node', str(ROOT/'tests/cad_browser_test.mjs')], input=json.dumps(payload), text=True,
+                                capture_output=True, timeout=240)
+        self.assertEqual(result.returncode, 0, (result.stdout + result.stderr)[-3000:])
+        self.assertIn('PRINT_JOBS_BROWSER_OK', result.stdout)
+
     def test_15_cad_entry_requires_native_login_and_actor(self):
         self.assertEqual(self.raw(base.sso.Client(self),path='/cad.php')[0],303)
         a=self.login();response=self.raw(a,path='/cad.php')

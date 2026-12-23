@@ -136,6 +136,7 @@ class CadInstallerTest(unittest.TestCase):
         shutil.copytree(self.cad, previous)
         manifest = self.metadata(previous / 'manifest.json')
         for path in ['public/vorlagen.php', 'public/vorlagen.js', 'private/app/src/TemplateCatalog.php',
+                     'public/druck.php', 'public/druck.js', 'private/app/src/PrintQueue.php',
                      'public/konto/index.php', 'public/files/index.php', 'public/rechte.php',
                      'private/app/src/PermissionRules.php', 'private/app/src/Oidc/permissions-page.php']:
             (previous / path).unlink()
@@ -151,6 +152,8 @@ class CadInstallerTest(unittest.TestCase):
         self.install_ok(self.cad, '--cad-test')
         self.assertEqual(self.request('/vorlagen.php').stderr, '401')
         self.assertEqual(self.request('/rechte.php').stderr, '401')
+        job = self.private / 'print-jobs' / 'fixture'
+        job.write_bytes(b'private print job')
         self.assertTrue((self.public / 'konto/index.php').is_file())
         self.assertTrue((self.public / 'files/index.php').is_file())
         snapshot = self.private / 'templates' / 'fixture'
@@ -161,7 +164,10 @@ class CadInstallerTest(unittest.TestCase):
         self.assertFalse((self.public / 'vorlagen.js').exists())
         self.assertFalse((self.public / 'konto/index.php').exists())
         self.assertFalse((self.public / 'files/index.php').exists())
+        self.assertFalse((self.public / 'druck.php').exists())
+        self.assertFalse((self.public / 'druck.js').exists())
         self.assertEqual(snapshot.read_bytes(), b'private template data')
+        self.assertEqual(job.read_bytes(), b'private print job')
         self.assert_preserved()
 
     def test_partial_activation_restores_previous_files_and_app(self):

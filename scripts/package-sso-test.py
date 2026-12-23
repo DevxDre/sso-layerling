@@ -214,9 +214,9 @@ def package(output: Path, installed_private: str = INSTALLED_PRIVATE, layerling:
         else:
             (app/'upstream.lock.json').write_text(json.dumps(lock, indent=2)+'\n')
         (app/'storage.json').write_text(storage_json, encoding='utf-8')
-        for name in ['files.php','files.js','vorlagen.js','rechte.php']:
+        for name in ['files.php','files.js','vorlagen.js','druck.js','rechte.php']:
             shutil.copyfile(ROOT/'public'/name,public/name)
-        for name,method in [('store.php','store'),('session.php','session'),('owners.php','owners'),('vorlagen.php','templates')]:
+        for name,method in [('store.php','store'),('session.php','session'),('owners.php','owners'),('vorlagen.php','templates'),('druck.php','printJobs')]:
             (public/name).write_text("<?php\ndeclare(strict_types=1);\nini_set('display_errors','0');\n(require '"+installed_private+"/app/src/storage-bootstrap.php')->"+method+"();\n")
     env = {k:v for k,v in os.environ.items() if not k.startswith('GIT_')}
     head = subprocess.run(['git','-C',str(ROOT),'rev-parse','--verify','HEAD'],capture_output=True,text=True,env=env)
