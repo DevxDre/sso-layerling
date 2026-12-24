@@ -29,6 +29,9 @@
   // A reload inside the editor continues with the working copy instead.
   if (context.openFile && !new URLSearchParams(location.search).has('editor')) root.dataset.ssoOpenFile = JSON.stringify(context.openFile);
   const csrf = context.csrfToken;
+  const printQueue = context.printQueue;
+  // A view limited to one queued file has nothing to submit.
+  if (printQueue?.supervisor && !owner.startsWith('print-')) root.dataset.ssoPrintSubmit = '';
   // Keep existing personal work copies and isolate foreign work copies by actor and owner.
   const prefix = actor === owner ? `sso.cad.v1.${actor}.` : `sso.cad.owner.v1.${actor}.${owner}.`;
   document.getElementById('sso-cad-context').remove();
@@ -125,6 +128,119 @@
     panel.append(picker);
   }
 
+  /** Closes an open footer menu on a click elsewhere and on Escape. */
+  function closable(menu, close) {
+    document.addEventListener('click', event => {
+      if (menu.open && !menu.contains(event.target)) close();
+    });
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && menu.open && menu.contains(event.target)) {
+        event.stopPropagation();
+        close();
+        menu.querySelector('summary').focus();
+      }
+    }, true);
+  }
+
+  /** Compact overview of the print queue: all open jobs for the supervision, otherwise one's own. */
+  function renderPrintMenu(footer) {
+    const menu = document.createElement('details');
+    menu.id = 'sso-print-menu';
+    const toggle = document.createElement('summary');
+    toggle.textContent = printQueue.label;
+    const panel = document.createElement('div');
+    panel.className = 'sso-cad-panel';
+    const status = document.createElement('p');
+    status.setAttribute('role', 'status');
+    const list = document.createElement('ol');
+    const page = document.createElement('a');
+    page.href = '/druck.php';
+    page.textContent = printQueue.supervisor ? 'Warteliste bearbeiten' : 'Datei einreichen und Einreichungen ansehen';
+    panel.append(status, list, page);
+    menu.append(toggle, panel);
+    footer.append(menu);
+    closable(menu, () => { menu.open = false; });
+    const report = (text, failed = false) => { status.textContent = text; status.classList.toggle('sso-print-failed', failed); };
+
+    function show(jobs) {
+      toggle.textContent = printQueue.label + ' (' + jobs.length + ')';
+      list.replaceChildren(...jobs.map(job => {
+        const item = document.createElement('li');
+        item.dataset.status = job.printer ? 'printing' : job.status;
+        const symbol = document.createElement('span');
+        symbol.className = 'sso-print-symbol';
+        symbol.setAttribute('aria-hidden', 'true');
+        symbol.textContent = job.printer || (job.status === 'approved' ? '✓' : '?');
+        const link = document.createElement('a');
+        link.href = '/druck.php#' + job.id;
+        link.textContent = job.fileName;
+        const detail = document.createElement('small');
+        detail.textContent = [job.person, job.label].filter(Boolean).join(' · ');
+        const text = document.createElement('div');
+        text.append(link, detail);
+        item.append(symbol, text);
+        return item;
+      }));
+      if (jobs.length === 0) list.append(Object.assign(document.createElement('li'), {textContent: 'Keine offenen Einreichungen'}));
+    }
+    let serial = 0;
+    async function refresh() {
+      if (locked) return;
+      const turn = ++serial;
+      try {
+        const response = await nativeFetch('/druck.php?overview=1', {
+          headers: {'X-SSO-CSRF': csrf}, cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(10000),
+        });
+        if (!response.ok) throw new Error('Print queue unavailable');
+        const {jobs} = await response.json();
+        if (turn === serial) show(jobs);
+      } catch {
+        // The last overview stays; the session probe reports an ended login.
+        if (turn === serial && menu.open) report('Der aktuelle Stand konnte nicht geladen werden.', true);
+      }
+    }
+    menu.addEventListener('toggle', () => {
+      if (menu.open) void refresh();
+      else report('');
+    });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) void refresh(); });
+    setInterval(() => { if (!document.hidden) void refresh(); }, 120000);
+    void refresh();
+
+    async function submit(file) {
+      let text = 'Die Datei konnte nicht aufgenommen werden.';
+      let failed = true;
+      try {
+        const response = await nativeFetch('/druck.php?action=submit', {
+          method: 'POST', headers: {'X-SSO-CSRF': csrf}, cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(20000),
+          body: new URLSearchParams({owner, path: file.path, fileName: file.fileName, comment: ''}),
+        });
+        if (response.ok) {
+          text = '„' + file.fileName + '“ steht jetzt in der Druckwarteliste.';
+          failed = false;
+        } else {
+          text = {
+            print_already_queued: '„' + file.fileName + '“ steht bereits in der Druckwarteliste.',
+            print_account_limit: 'Für dieses Konto stehen bereits 10 Dateien in der Druckwarteliste.',
+            print_queue_full: 'Die Druckwarteliste ist voll.',
+            print_file_not_found: 'Die Datei wurde nicht gefunden. Bitte die Entwürfe neu laden.',
+            access_denied: 'Für diese Aktion fehlt die Berechtigung.',
+          }[(await response.json().catch(() => ({}))).error] ?? text;
+        }
+      } catch {
+        text = 'Die Verbindung ist unterbrochen. Bitte die Druckwarteliste prüfen, bevor du es erneut versuchst.';
+      }
+      menu.open = true;
+      report(text, failed);
+      await refresh();
+    }
+    // Capture: the dashboard removes its card menu while it handles the same click.
+    document.addEventListener('click', event => {
+      const button = event.target instanceof Element ? event.target.closest('[data-sso-print-file]') : null;
+      if (button && 'ssoPrintSubmit' in root.dataset && !locked) void submit(JSON.parse(button.dataset.ssoPrintFile));
+    }, true);
+  }
+
   function renderFooter() {
     const footer = document.createElement('footer');
     footer.id = 'sso-cad-footer';
@@ -132,6 +248,7 @@
     const toggle = document.createElement('summary');
     const panel = document.createElement('nav');
     panel.id = 'sso-cad-nav';
+    panel.className = 'sso-cad-panel';
     panel.setAttribute('aria-label', 'SSO-Kontonavigation');
     renderAccountPicker(panel, toggle);
     const actions = document.createElement('div');
@@ -163,12 +280,6 @@
       templates.href = '/vorlagen.php';
       templates.textContent = 'CAD-Vorlagen';
       actions.append(templates);
-    }
-    if (context.printQueueLabel) {
-      const printJobs = document.createElement('a');
-      printJobs.href = '/druck.php';
-      printJobs.textContent = context.printQueueLabel;
-      actions.append(printJobs);
     }
     if (mcpEditorId !== null) {
       const pair = document.createElement('button');
@@ -225,18 +336,9 @@
     panel.append(actions);
     menu.append(toggle, panel);
     footer.append(menu);
+    closable(menu, close);
+    if (printQueue) renderPrintMenu(footer);
     document.body.append(footer);
-
-    document.addEventListener('click', event => {
-      if (menu.open && !menu.contains(event.target)) close();
-    });
-    document.addEventListener('keydown', event => {
-      if (event.key === 'Escape' && menu.open && menu.contains(event.target)) {
-        event.stopPropagation();
-        close();
-        toggle.focus();
-      }
-    }, true);
   }
   function renderGuard() {
     let guard = document.getElementById('sso-cad-guard');

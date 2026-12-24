@@ -62,7 +62,16 @@ PATCHES = {
     ],
     'apps/web/src/app/page.tsx': [
         ('import { DashboardWelcome, useWelcomeHidden } from "@/components/DashboardWelcome";\n',
-         '', 1),
+         'import { Printer } from "lucide-react";\n', 1),
+        # The bridge shows this entry to the supervision of the print queue and handles the click.
+        ('          <span>{t(favorited ? "favorites.remove" : "favorites.add")}</span>\n'
+         '        </button>\n        {studentDesign ? null : (\n',
+         '          <span>{t(favorited ? "favorites.remove" : "favorites.add")}</span>\n'
+         '        </button>\n'
+         '        <button type="button" role="menuitem" onClick={closeMenu}\n'
+         '          data-sso-print-file={JSON.stringify({ path: project.path ?? "", fileName: project.fileName })}>\n'
+         '          <Printer size={16} />\n          <span>In die Druckwarteliste</span>\n        </button>\n'
+         '        {studentDesign ? null : (\n', 1),
         ('import { editorAddress } from "@/lib/editorAddress";\n', '', 1),
         ('  const whatsNew = useWhatsNew(LYL_CREATED_WITH_VERSION);',
          '  const whatsNew = useWhatsNew(LYL_CREATED_WITH_VERSION, false); // SSO: open only from the footer', 1),

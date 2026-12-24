@@ -237,6 +237,13 @@ final class SsoPolicy
             ? $name : 'Nutzer ' . substr($id, 0, 8);
     }
 
+    /** The name, with the classes of learners. */
+    public function title(string $id): string
+    {
+        $classes = $this->hasStudentRole($id) ? $this->classes($id) : [];
+        return $this->name($id) . ($classes === [] ? '' : ' (' . implode(', ', $classes) . ')');
+    }
+
     /** The same authorization snapshot governs owner discovery and file operations. */
     public function owners(string $actor, bool $withActivity = false): array
     {

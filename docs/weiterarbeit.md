@@ -147,6 +147,9 @@ Unter `/druck.php` gibt es eine [Druckwarteliste](druckwarteliste.md). Sie ist a
 `/rechte.php` eine Regel „Druckwarteliste betreuen“ besteht. Freigegebene Dateien sind gesperrt
 ([ADR 0004](adr/0004-druckwarteliste.md)). Vor einer Rücksetzung auf ein älteres Paket diese Regeln entfernen,
 sonst antwortet der Speicher allen Konten mit 503.
+Die Betreuung nimmt Dateien auch über das Kartenmenü der Entwürfe-Ansicht auf und trägt bei
+freigegebenen Dateien den Drucker A bis D ein. Die CAD-Fußzeile hat dafür einen eigenen Knopf mit Anzahl
+und Kurzübersicht.
 
 ## Private Daten und bestehende Installationen
 
@@ -169,6 +172,15 @@ in PCRE-Syntax zwischen Schrägstrichen. Die vorhandenen Exakt- und Präfixmuste
 weiter. Anzeige und serverseitige Verteilung prüfen dieselben Muster.
 
 ## Prüfstand und offene Punkte
+
+Prüfstand vom 24.12.2026 für Druckerfeld, Übersicht, Dateiauswahl und Fußzeile mit PHP 8.4 und neu
+gebautem Kandidaten aus dem unveränderten Pin: integrierter Speicher 27 für IServ (2 Profiltests
+übersprungen) und 29 für Campus, SSO-Speicher 43, Prototyp-Speicher 38, SSO-HTTP 21, CAD-Build 10,
+CAD-Installer 4, SSO-Installer 7, Speicher-Installer 7 und Deployment-Konfiguration 9 bestanden.
+CAD-HTTP/Browser mit beiden Profilen in getrennten Läufen bestanden. Der Druckablauf brach dabei zweimal
+ab, weil der Test die Rückfrage des Browsers beim Verlassen während eines Speichervorgangs nicht
+beantwortete; das ist behoben. Nicht geprüft sind Ziehen per Touch, Firefox, Safari, die gehostete
+Installation und der Einsatz im Makerspace.
 
 Prüfstand vom 23.12.2026 für die Druckwarteliste mit PHP 8.4 und neu gebautem Kandidaten aus dem
 unveränderten Pin: integrierter Speicher 25 für IServ (2 Profiltests übersprungen) und 27 für

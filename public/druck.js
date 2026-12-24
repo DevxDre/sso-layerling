@@ -21,6 +21,7 @@
       print_already_queued: 'Diese Datei steht bereits in der Warteliste.',
       print_account_limit: 'Für dieses Konto stehen bereits 10 Dateien in der Warteliste.',
       print_queue_full: 'Die Warteliste ist voll.',
+      invalid_printer: 'Bitte einen Drucker aus der Liste wählen.',
       invalid_print_file: 'Bitte eine gespeicherte Datei auswählen.',
       invalid_print_text: 'Bitte den Kommentar prüfen. Er darf höchstens 1.000 Zeichen haben.',
       401: 'Die Sitzung ist abgelaufen. Bitte erneut anmelden.',
@@ -44,55 +45,138 @@
     element.textContent = formatter.format(new Date(element.dateTime));
   }
 
-  for (const image of document.querySelectorAll('.sso-print-thumb img')) {
+  function watchImage(image) {
     const missing = () => image.replaceWith('Keine Vorschau');
-    if (image.complete && image.naturalWidth === 0) missing();
+    if (image.src && image.complete && image.naturalWidth === 0) missing();
     else image.addEventListener('error', missing);
+  }
+  document.querySelectorAll('.sso-print-thumb img').forEach(watchImage);
+
+  function element(tag, className, ...content) {
+    const node = document.createElement(tag);
+    node.className = className;
+    node.append(...content);
+    return node;
+  }
+  function radio(name, value) {
+    const input = document.createElement('input');
+    input.type = 'radio';
+    input.name = name;
+    input.value = value;
+    input.required = true;
+    return input;
   }
 
   // Submission
   const submit = document.getElementById('submit-print');
-  const files = submit.querySelector('[data-print-files]');
-  const note = submit.querySelector('[data-files-note]');
   const container = submit.closest('details');
+
+  // Accounts, offered as in the account menu of the editor.
+  const accounts = submit.querySelector('[data-print-accounts]');
+  const accountFilter = accounts.querySelector('input');
+  const accountNote = accounts.querySelector('[data-accounts-note]');
+  let owners = [];
+  let owner = null;
+  const key = text => text.trim().normalize('NFC').toLocaleLowerCase('de');
+  const name = record => record.name ?? record.label;
+  const title = record => name(record) + (record.hasStudentRole && record.classes.length ? ' (' + record.classes.join(', ') + ')' : '');
+  function showAccounts() {
+    const term = key(accountFilter.value);
+    const matches = owners.filter(record => term
+      ? key([name(record), ...record.classes].join(' ')).includes(term) : record.isSelf || record.recentProjectSave);
+    const list = accounts.querySelector('[data-account-list]');
+    list.replaceChildren();
+    // The chosen account stays visible while searching for another one.
+    for (const record of owners.filter(record => record.userId === owner || matches.includes(record))) {
+      const input = radio('account', record.userId);
+      input.checked = record.userId === owner;
+      input.addEventListener('change', () => { owner = record.userId; void loadFiles(); });
+      const same = owners.filter(other => key(title(other)) === key(title(record))).length > 1;
+      list.append(element('label', 'sso-group', input, record.isSelf ? 'Eigenes Konto'
+        : title(record) + (same ? ' · ' + record.userId.slice(0, 8) : '')));
+    }
+    accountNote.textContent = !term ? 'Ohne Suche erscheinen Konten mit einer Dateispeicherung in der letzten Stunde.'
+      : matches.length ? '' : 'Keine passenden Konten';
+  }
+  accountFilter.addEventListener('input', showAccounts);
+  accountFilter.addEventListener('keydown', event => { if (event.key === 'Enter') event.preventDefault(); });
+
+  // Files, newest first. Further pictures load only on request.
+  const files = submit.querySelector('[data-print-files]');
+  const more = submit.querySelector('[data-more-files]');
+  const note = submit.querySelector('[data-files-note]');
+  const PAGE = 12;
+  let available = [];
   let serial = 0;
+  function showFiles() {
+    const shown = files.children.length;
+    for (const [index, file] of available.slice(shown, shown + PAGE).entries()) {
+      const image = document.createElement('img');
+      image.alt = '';
+      image.loading = 'lazy';
+      watchImage(image);
+      image.src = '/store.php?' + new URLSearchParams({_sso_owner: owner, path: file.path, fileName: file.fileName, thumbnail: '1'});
+      const saved = document.createElement('time');
+      saved.dateTime = new Date(file.savedAt * 1000).toISOString();
+      saved.textContent = formatter.format(new Date(file.savedAt * 1000));
+      files.append(element('label', 'sso-print-choice', radio('file', String(shown + index)),
+        element('span', 'sso-print-thumb', image),
+        element('span', 'sso-wrap', element('strong', '', file.fileName),
+          ...(file.path ? [element('span', 'sso-print-note', 'Ordner: ' + file.path)] : []),
+          element('span', 'sso-print-note', 'Bearbeitet ', saved))));
+    }
+    more.hidden = files.children.length >= available.length;
+  }
+  more.addEventListener('click', () => {
+    const first = files.children.length;
+    showFiles();
+    files.children[first]?.querySelector('input').focus();
+  });
   async function loadFiles() {
     const turn = ++serial;
-    files.disabled = true;
-    files.replaceChildren(new Option('Dateien werden geladen …', ''));
-    note.textContent = '';
+    available = [];
+    files.replaceChildren();
+    more.hidden = true;
+    note.textContent = 'Dateien werden geladen …';
     try {
-      const result = await (await request('/druck.php?' + new URLSearchParams({files: submit.elements.owner.value}))).json();
+      const result = await (await request('/druck.php?' + new URLSearchParams({files: owner}))).json();
       if (turn !== serial) return;
-      files.replaceChildren(new Option(result.files.length ? 'Bitte wählen' : 'Keine Dateien vorhanden', ''));
-      result.files.forEach((file, index) => {
-        const option = new Option((file.path ? file.path + '/' : '') + file.fileName, String(index + 1));
-        option.dataset.path = file.path;
-        option.dataset.fileName = file.fileName;
-        files.append(option);
-      });
-      files.disabled = result.files.length === 0;
-      if (result.truncated) note.textContent = 'Es werden nicht alle Dateien angezeigt.';
+      available = result.files;
+      showFiles();
+      note.textContent = result.truncated ? 'Es werden nicht alle Dateien angezeigt.' : available.length ? '' : 'Keine Dateien vorhanden';
     } catch (error) {
-      if (turn !== serial) return;
-      files.replaceChildren(new Option('Nicht verfügbar', ''));
+      if (turn === serial) note.textContent = describe(error);
+    }
+  }
+
+  // Load accounts and files only when the form is opened.
+  let opened = false;
+  async function openForm() {
+    if (!container.open || opened) return;
+    opened = true;
+    try {
+      const result = await (await request('/owners.php?cad=1')).json();
+      owners = result.owners.filter(record => record.canWrite || 'supervisor' in submit.dataset);
+      owner = owners.find(record => record.isSelf).userId;
+      accounts.hidden = owners.length < 2;
+      showAccounts();
+      await loadFiles();
+    } catch (error) {
+      opened = false;
       note.textContent = describe(error);
     }
   }
-  // Load the files only when the form is opened.
-  const openForm = () => { if (container.open && serial === 0) void loadFiles(); };
   container.addEventListener('toggle', openForm);
-  submit.elements.owner.addEventListener('change', loadFiles);
-  openForm();
+  void openForm();
 
   submit.addEventListener('submit', async event => {
     event.preventDefault();
     const button = submit.querySelector('[type="submit"]');
     if (button.disabled) return;
     const status = document.getElementById('submit-status');
-    const choice = files.selectedOptions[0];
-    const body = new URLSearchParams({owner: submit.elements.owner.value, path: choice.dataset.path ?? '',
-      fileName: choice.dataset.fileName ?? '', comment: submit.elements.comment.value});
+    const choice = available[files.querySelector('input:checked')?.value];
+    const body = new URLSearchParams({owner: owner ?? '', path: choice?.path ?? '',
+      fileName: choice?.fileName ?? '', comment: submit.elements.comment.value});
     button.disabled = true;
     report(status, 'Wird eingereicht …');
     try {
@@ -111,8 +195,11 @@
   // One request after the other: a comment saved on leaving its field precedes the click that left it.
   let pending = Promise.resolve();
   const send = (action, job, values) => {
-    const result = pending.then(() => request('/druck.php?' + new URLSearchParams({action}), {method: 'POST',
-      body: new URLSearchParams({id: job.dataset.printJob, version: job.dataset.version, revision: job.dataset.revision, ...values()})}));
+    const result = pending.then(async () => {
+      const response = await request('/druck.php?' + new URLSearchParams({action}), {method: 'POST',
+        body: new URLSearchParams({id: job.dataset.printJob, version: job.dataset.version, revision: job.dataset.revision, ...values()})});
+      if (response.status === 200) job.dataset.version = (await response.json()).version;
+    });
     pending = result.catch(() => {});
     return result;
   };
@@ -172,8 +259,7 @@
       if (!unsaved.has(row)) return true;
       const text = comment.value;
       try {
-        const {version} = await (await send('comment', row, () => ({comment: text}))).json();
-        row.dataset.version = version;
+        await send('comment', row, () => ({comment: text}));
         if (comment.value === text) unsaved.delete(row);
         report(status, 'Kommentar zu ' + row.dataset.name + ' gespeichert.', 'success');
         return true;
@@ -184,6 +270,22 @@
     };
     let saving;
     comment.addEventListener('change', () => { saving = saveComment(); });
+
+    const printer = row.querySelector('[data-print-printer]');
+    printer.addEventListener('change', async () => {
+      const value = printer.value;
+      printer.disabled = true;
+      try {
+        await send('printer', row, () => ({printer: value}));
+        row.dataset.printer = value;
+        report(status, row.dataset.name + (value ? ' ist jetzt im Drucker ' + value + '.' : ' ist in keinem Drucker mehr.'), 'success');
+      } catch (error) {
+        printer.value = row.dataset.printer;
+        report(status, describe(error), 'error');
+      } finally {
+        printer.disabled = false;
+      }
+    });
 
     for (const button of row.querySelectorAll('[data-print-action]')) {
       button.addEventListener('click', async () => {

@@ -6,10 +6,6 @@ use Sso\Layerling\PrintQueue;
 $e = static fn(string $value): string => htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 // The script replaces the UTC fallback with the local time of the browser.
 $time = static fn(int $at): string => '<time datetime="' . gmdate('Y-m-d\TH:i:s\Z', $at) . '">' . gmdate('d.m.Y H:i', $at) . ' UTC</time>';
-$person = static function (string $id) use ($policy): string {
-    $classes = $policy->hasStudentRole($id) ? $policy->classes($id) : [];
-    return $policy->name($id) . ($classes === [] ? '' : ' (' . implode(', ', $classes) . ')');
-};
 /** The picture links to the editor; without rights for the account it opens a view of this one file. */
 $file = static function (array $job, bool $exists) use ($e, $accounts, $actor, $hasCad): void {
     $limited = !isset($accounts[$job['owner']]);
@@ -63,12 +59,12 @@ $heading = $supervisor ? 'Druckwarteliste' : 'Zum Drucken einreichen';
         $approved = $job['status'] === 'approved';
         $changed = $approved ? $revision !== null && $revision !== $job['reviewed'] : $savedAt !== null && $savedAt > $job['created'];
         ?>
-        <tr role="row" data-print-job="<?= $job['id'] ?>" data-version="<?= $job['version'] ?>" data-status="<?= $job['status'] ?>"
+        <tr role="row" data-print-job="<?= $job['id'] ?>" data-version="<?= $job['version'] ?>" data-status="<?= $job['status'] ?>" data-printer="<?= $job['printer'] ?>"
           data-revision="<?= $e($revision ?? '') ?>" data-name="<?= $e($job['fileName']) ?>" tabindex="-1">
           <td role="cell" class="sso-print-move"><button class="sso-button sso-print-handle" type="button" data-print-handle
             aria-label="<?= $e($job['fileName']) ?> verschieben: ziehen oder Pfeiltasten"><span aria-hidden="true">⠿</span></button></td>
           <td role="cell" class="sso-print-file"><?php $file($job, $revision !== null); ?></td>
-          <td role="cell" class="sso-print-person sso-wrap"><?= $e($person($job['owner'])) ?>
+          <td role="cell" class="sso-print-person sso-wrap"><?= $e($policy->title($job['owner'])) ?>
             <?php if ($job['submitter'] !== $job['owner']): ?><p class="sso-print-note">eingereicht von <?= $e($policy->name($job['submitter'])) ?></p><?php endif; ?></td>
           <td role="cell" class="sso-print-state">
             <button class="sso-button sso-print-toggle" type="button" data-print-action="<?= $approved ? 'release' : 'approve' ?>"<?= !$approved && $revision === null ? ' disabled' : '' ?>
@@ -76,6 +72,11 @@ $heading = $supervisor ? 'Druckwarteliste' : 'Zum Drucken einreichen';
               <span class="sso-print-symbol" aria-hidden="true"><?= $approved ? '✓' : '?' ?></span>
               <span><?= $approved ? 'Freigegeben ' . $time($job['statusAt']) : 'Eingereicht ' . $time($job['created']) ?><span class="sso-visually-hidden">. <?= $approved ? 'Freigabe zurücknehmen' : 'Ungeprüft. Freigeben' ?></span></span>
             </button>
+            <label class="sso-print-printer">Im Drucker
+              <select data-print-printer autocomplete="off" aria-label="<?= $e($job['fileName']) ?>: im Drucker"<?= $approved ? '' : ' disabled title="Erst nach der Freigabe möglich"' ?>>
+                <option value="">–</option>
+                <?php foreach (PrintQueue::PRINTERS as $printer): ?><option<?= $printer === $job['printer'] ? ' selected' : '' ?>><?= $printer ?></option><?php endforeach; ?>
+              </select></label>
             <?php if ($revision === null): ?><p class="sso-print-note" data-print-hint="missing">Datei umbenannt, verschoben oder gelöscht</p>
             <?php elseif ($changed): ?><p class="sso-print-note" data-print-hint="changed"><?= $approved ? 'Nach der Freigabe' : 'Zuletzt' ?> gespeichert <?= $time($savedAt) ?></p><?php endif; ?>
           </td>
@@ -94,16 +95,19 @@ $heading = $supervisor ? 'Druckwarteliste' : 'Zum Drucken einreichen';
   <?php endif; ?>
   <details class="sso-card sso-print-submit"<?= $supervisor ? '' : ' open' ?>>
     <summary>Datei einreichen</summary>
-    <form class="sso-form-fields" id="submit-print">
-      <label class="sso-field">Konto
-        <select name="owner" required>
-          <?php foreach ($accounts as $account): ?>
-          <?php if ($account['canWrite']): ?><option value="<?= $e($account['userId']) ?>"><?= $e($account['isSelf'] ? 'Eigenes Konto' : $person($account['userId'])) ?></option><?php endif; ?>
-          <?php endforeach; ?>
-        </select>
-      </label>
-      <label class="sso-field">Datei <select data-print-files required disabled><option value="">Dateien werden geladen …</option></select></label>
-      <p class="sso-field-help" data-files-note role="status"></p>
+    <form class="sso-form-fields" id="submit-print"<?= $supervisor ? ' data-supervisor' : '' ?>>
+      <fieldset class="sso-groups" data-print-accounts hidden>
+        <legend>Konto</legend>
+        <label class="sso-field">Nach Name oder Klasse suchen <input type="search" autocomplete="off"></label>
+        <div class="sso-print-accounts" data-account-list></div>
+        <p class="sso-field-help" data-accounts-note role="status"></p>
+      </fieldset>
+      <fieldset class="sso-groups">
+        <legend>Datei (zuletzt bearbeitete zuerst)</legend>
+        <div class="sso-print-files" data-print-files></div>
+        <button class="sso-button" type="button" data-more-files hidden>Weitere Dateien anzeigen</button>
+        <p class="sso-field-help" data-files-note role="status"></p>
+      </fieldset>
       <label class="sso-field">Kommentar (optional) <textarea name="comment" rows="3" maxlength="<?= PrintQueue::COMMENT_MAX ?>" aria-describedby="comment-help"></textarea></label>
       <p class="sso-field-help" id="comment-help">Nach dem Einreichen kann nur noch die Betreuung den Kommentar ändern. Ab der Freigabe ist die Datei gesperrt.</p>
       <button class="sso-button sso-button-primary" type="submit">Einreichen</button>
@@ -119,8 +123,8 @@ $heading = $supervisor ? 'Druckwarteliste' : 'Zum Drucken einreichen';
         <?php $file($job, $queue->revision($job) !== null); ?>
         <div>
           <p><span class="sso-print-symbol" aria-hidden="true"><?= ['submitted' => '?', 'approved' => '✓', 'returned' => '↩', 'done' => '✓'][$job['status']] ?></span>
-            <strong><?= PrintQueue::STATUSES[$job['status']] ?></strong></p>
-          <p class="sso-print-note"><?php if ($job['owner'] !== $actor): ?><?= $e($person($job['owner'])) ?> · <?php endif; ?>eingereicht <?= $time($job['created']) ?><?php if ($job['statusAt'] !== $job['created'] && $job['status'] !== 'submitted'): ?> · Stand <?= $time($job['statusAt']) ?><?php endif; ?></p>
+            <strong><?= PrintQueue::label($job) ?></strong></p>
+          <p class="sso-print-note"><?php if ($job['owner'] !== $actor): ?><?= $e($policy->title($job['owner'])) ?> · <?php endif; ?>eingereicht <?= $time($job['created']) ?><?php if ($job['statusAt'] !== $job['created'] && $job['status'] !== 'submitted'): ?> · Stand <?= $time($job['statusAt']) ?><?php endif; ?></p>
           <?php if ($job['status'] === 'approved'): ?><p class="sso-print-note">Die Datei ist bis zur Rückgabe oder Fertigstellung gesperrt.</p><?php endif; ?>
           <?php if ($job['comment'] !== ''): ?><p class="sso-instructions sso-wrap"><?= $e($job['comment']) ?></p><?php endif; ?>
         </div>
