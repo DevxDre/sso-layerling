@@ -25,6 +25,10 @@ zu tun haben. Er wurde verworfen.
 - Die Sperre erkennt die Datei an ihrer Revision. Der gepinnte Speicher verlangt diese ohnehin in
   `If-Match`, um eine vorhandene Datei zu ändern. Ordneraktionen werden am Pfad geprüft.
 - Eine vorübergehende Entsperrung ist die Rücknahme der Freigabe. Einen dritten Zustand gibt es nicht.
+- Der Drucker (A bis D) ist ein Feld freigegebener Einreichungen und kein eigener Status. So gilt die Sperre
+  beim Drucken unverändert weiter (ergänzt am 24.12.2026).
+- Betreuende dürfen Dateien aus allen Konten einreichen, die sie lesen dürfen (ergänzt am 24.12.2026).
+  Mit einer Freigabe sperren sie damit auch Dateien, die sie selbst nicht bearbeiten dürfen.
 
 ## Konsequenzen
 

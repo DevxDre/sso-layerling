@@ -101,6 +101,7 @@ extrahiert den Pin neu und verändert nur drei Dateien in dieser isolierten Kopi
   erster Upload öffnet keinen stillen lokalen Ersatz; Editor-URLs bleiben unter `/cad.php`.
   Das gilt auch für den direkten Aufruf `/cad.php?editor=1`. Nennt die Brücke eine Serverdatei, etwa aus der
   [Druckwarteliste](druckwarteliste.md), öffnet der Editor sie beim Start.
+  Das Kartenmenü einer Serverdatei erhält den Eintrag „In die Druckwarteliste“. Die Bridge zeigt ihn nur der Betreuung.
 - `offlineSupport.ts`: Offline-Angebot und Service-Worker-Registrierung deaktiviert.
 - `useAppUpdate.ts`: direkte GitHub-Releaseabfragen deaktiviert. Hinweise auf tatsächlich
   hier bereitgestellte Versionen über die lokale `version.json` bleiben erhalten.

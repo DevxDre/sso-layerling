@@ -12,11 +12,14 @@ final class PrintQueue
         'returned' => 'Zurückgegeben',
         'done' => 'Fertig',
     ];
+    /** An approved job may name the printer it is currently printed on. */
+    public const PRINTERS = ['A', 'B', 'C', 'D'];
     /** Actions of the supervision: allowed current statuses and the resulting status (null keeps it). */
     private const ACTIONS = [
         'approve' => [['submitted'], 'approved'],
         'release' => [['approved'], 'submitted'],
         'comment' => [['submitted', 'approved'], null],
+        'printer' => [['approved'], null],
         'return' => [['submitted', 'approved'], 'returned'],
         'finish' => [['submitted', 'approved'], 'done'],
     ];
@@ -53,6 +56,11 @@ final class PrintQueue
     public static function isOpen(array $job): bool
     {
         return in_array($job['status'], ['submitted', 'approved'], true);
+    }
+
+    public static function label(array $job): string
+    {
+        return $job['printer'] === '' ? self::STATUSES[$job['status']] : 'Im Drucker ' . $job['printer'];
     }
 
     /** A view limited to one queued file uses this value in place of an owner ID. */
@@ -111,8 +119,9 @@ final class PrintQueue
         if (!is_file($path) && !is_link($path)) {
             return null;
         }
-        $job = $this->json($path);
-        $valid = isset(self::STATUSES[$job['status'] ?? '']);
+        // Jobs from before the printer field have none.
+        $job = $this->json($path) + ['printer' => ''];
+        $valid = isset(self::STATUSES[$job['status'] ?? '']) && in_array($job['printer'], ['', ...self::PRINTERS], true);
         foreach (['owner', 'submitter', 'path', 'fileName', 'comment', 'reviewed'] as $key) {
             $valid = $valid && is_string($job[$key] ?? null);
         }
@@ -192,7 +201,7 @@ final class PrintQueue
         $now = time();
         $id = bin2hex(random_bytes(16));
         $this->save(['id' => $id, 'version' => 1, 'owner' => $owner, 'submitter' => $actor, ...$file,
-            'comment' => $comment, 'status' => 'submitted', 'reviewed' => '', 'created' => $now, 'statusAt' => $now]);
+            'comment' => $comment, 'status' => 'submitted', 'reviewed' => '', 'printer' => '', 'created' => $now, 'statusAt' => $now]);
         $this->write('order.json', [...array_column(array_filter($jobs, self::isOpen(...)), 'id'), $id]);
         return $id;
     }
@@ -206,6 +215,12 @@ final class PrintQueue
         }
         if ($action === 'comment') {
             $job['comment'] = self::comment($form);
+        } elseif ($action === 'printer') {
+            $printer = $form['printer'] ?? null;
+            if (!in_array($printer, ['', ...self::PRINTERS], true)) {
+                Gateway::fail(400, 'invalid_printer');
+            }
+            $job['printer'] = $printer;
         } elseif ($action === 'approve') {
             // The approval applies to the state shown on the page, not to a save in between.
             $revision = $this->revision($job);
@@ -217,6 +232,7 @@ final class PrintQueue
         if ($status !== null) {
             $job['status'] = $status;
             $job['statusAt'] = time();
+            $job['printer'] = '';
             if ($status !== 'approved') {
                 $job['reviewed'] = '';
             }

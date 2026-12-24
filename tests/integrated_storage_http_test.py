@@ -461,7 +461,7 @@ class IntegratedStorageTest(unittest.TestCase):
         [job] = self.print_queue(mentor)
         self.assertIn('eingereicht von Fixture 33333333', job['html'])
         for client in [learner, maker]:
-            for action in ['approve', 'release', 'comment', 'return', 'finish', 'move']:
+            for action in ['approve', 'release', 'comment', 'printer', 'return', 'finish', 'move']:
                 self.json(self.print_action(client, action, job, comment='x', before=''), 403)
             self.json(self.raw(client, path='/store.php?_sso_owner=print-' + job['id']), 403)
 
@@ -478,6 +478,58 @@ class IntegratedStorageTest(unittest.TestCase):
                               ('role:' + self.provider_role('ROLE_TEACHER'), '', 'print', 'deny'))
         self.assertEqual(self.print_queue(mentor), [])
         self.assertEqual(self.print_page(learner).count('data-own-job'), 1)
+
+    def test_supervision_submits_with_read_access_only(self):
+        learner = self.login()
+        maker = self.login(UM, ['ROLE_TEACHER'], [MAKER])
+        reader = self.login(UA, ['ROLE_TEACHER'], ['readers'])
+        self.json(self.upload(learner), 201)
+        self.seed_permissions(self.print_rule(), *[('group:' + self.provider_group(group), 'role:' + self.provider_role('ROLE_STUDENT'), 'read', 'allow')
+                                                   for group in [MAKER, 'readers']])
+        self.json(self.raw(reader, path='/druck.php?files=' + learner.owner), 403)
+        self.json(self.submit_print(reader, learner.owner), 403)
+        self.assertEqual(self.json(self.raw(maker, path='/druck.php?files=' + learner.owner))['files'][0]['fileName'], 'same.lyl')
+        self.json(self.submit_print(maker, learner.owner), 201)
+        self.assertEqual(self.own_prints(learner)[0][0], 'submitted')
+        self.seed_permissions(self.print_rule())
+        self.json(self.submit_print(maker, learner.owner), 403)
+
+    def test_print_queue_printer_and_overview(self):
+        self.seed_permissions(self.print_rule())
+        learner, other = self.login(), self.login(U2)
+        maker = self.login(UM, ['ROLE_TEACHER'], [MAKER])
+        overview = lambda client: [(job['fileName'], bool(job['person']), job['status'], job['printer'], job['label'])
+                                   for job in self.json(self.raw(client, path='/druck.php?overview=1'))['jobs']]
+        self.json(self.upload(learner), 201)
+        self.json(self.submit_print(learner), 201)
+        self.assertEqual(overview(maker), [('same.lyl', True, 'submitted', '', 'Eingereicht, noch nicht geprüft')])
+        self.assertEqual(overview(learner), [('same.lyl', False, 'submitted', '', 'Eingereicht, noch nicht geprüft')])
+        self.assertEqual(overview(other), [])
+        [job] = self.print_queue(maker)
+        self.json(self.print_action(maker, 'printer', job, printer='A'), 409)
+        [job] = self.print_step(maker, 'approve')
+        for value in ['E', 'a', 'A ']:
+            self.assertEqual(self.json(self.print_action(maker, 'printer', job, printer=value), 400)['error'], 'invalid_printer')
+        self.json(self.print_action(learner, 'printer', job, printer='A'), 403)
+        [job] = self.print_step(maker, 'printer', printer='B')
+        self.assertIn('data-printer="B"', job['html'])
+        self.assertEqual(overview(learner), [('same.lyl', False, 'approved', 'B', 'Im Drucker B')])
+        self.assertIn('Im Drucker B', self.own_prints(learner)[0][1])
+        # Printing keeps the lock; taking the approval back also takes the file out of the printer.
+        self.assertEqual(self.store_change(learner, 'DELETE', job['revision'], fileName='same.lyl')[0], 423)
+        self.assertEqual(self.print_step(maker, 'release')[0]['status'], 'submitted')
+        self.assertEqual(overview(maker)[0][3], '')
+        # Jobs saved before the printer field existed stay readable.
+        [path] = [path for path in (self.private/'print-jobs').glob('*.json') if path.stem != 'order']
+        record = json.loads(path.read_text())
+        del record['printer']
+        path.write_text(json.dumps(record))
+        self.assertEqual(overview(maker)[0][2:4], ('submitted', ''))
+        self.print_step(maker, 'approve')
+        self.print_step(maker, 'printer', printer='D')
+        self.assertEqual(self.print_step(maker, 'finish'), [])
+        self.assertEqual((overview(maker), overview(learner)), ([], []))
+        self.assertIn('Fertig', self.own_prints(learner)[0][1])
 
     def test_print_queue_order_limits_and_retention(self):
         self.seed_permissions(self.print_rule())

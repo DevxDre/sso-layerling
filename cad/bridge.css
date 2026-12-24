@@ -8,27 +8,35 @@ html[data-sso-cad]:has(.editor-legal) { --editor-footer-height: calc(30px + var(
 html[data-sso-cad] :is(.dashboard-shell, .layerling-editor) { height: calc(100vh - var(--sso-footer-height)); }
 html[data-sso-cad] .dashboard-legal.editor-legal { bottom: var(--sso-footer-height); height: 30px; }
 #sso-cad-footer {
-  position: fixed; inset: auto 0 0; z-index: 1000; box-sizing: border-box;
-  height: var(--sso-footer-height); padding: 3px 8px; display: flex; align-items: center;
+  /* Just above Layerling's own footer: its menus and tool windows stay usable where they reach down here. */
+  position: fixed; inset: auto 0 0; z-index: 4; box-sizing: border-box;
+  height: var(--sso-footer-height); padding: 3px 8px; display: flex; align-items: center; gap: 8px;
   background: var(--subbar, #fff); color: var(--foreground, #18232f); border-top: 1px solid var(--border, #cbd4df);
   font: 13px/1.45 system-ui, sans-serif;
 }
+#sso-cad-footer:has(> details[open]) { z-index: 1000; }
+/* Layerling limits its tool windows to the window height; end them above this footer. */
+html[data-sso-cad] :where(.edge-modifier-panel, .split-panel) {
+  max-height: calc(100dvh - var(--editor-toolbar-height) - 28px - var(--sso-footer-height));
+}
 #sso-cad-footer summary, #sso-cad-nav button { cursor: pointer; }
+#sso-cad-footer > details { min-width: 0; }
+#sso-cad-footer > #sso-print-menu { flex: none; }
 #sso-cad-footer > details > summary {
-  max-width: calc(100vw - 16px); box-sizing: border-box; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  max-width: 100%; box-sizing: border-box; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
   padding: 4px 10px; border: 1px solid var(--border, #cbd4df); border-radius: 6px;
   background: var(--background, #fff); font-weight: 650;
 }
 #sso-cad-footer > details > summary.sso-cad-foreign-account {
   background: #ffdf8c; color: #382500; border-color: #956000;
 }
-#sso-cad-nav {
+.sso-cad-panel {
   position: absolute; bottom: 100%; left: 8px; width: max-content; max-width: min(420px, calc(100vw - 16px));
   max-height: calc(100dvh - var(--sso-footer-height) - 16px); overflow: auto; box-sizing: border-box;
   padding: 10px 12px; border: 1px solid var(--border, #cbd4df); border-radius: 8px;
   background: var(--background, #fff); box-shadow: 0 2px 12px #0003; overflow-wrap: anywhere;
 }
-#sso-cad-nav a { color: inherit; text-decoration: underline; }
+.sso-cad-panel a { color: inherit; text-decoration: underline; }
 #sso-cad-accounts { margin: 8px 0; }
 #sso-cad-accounts label { display: grid; gap: 2px; margin-top: 6px; }
 #sso-cad-accounts input { width: 100%; box-sizing: border-box; }
@@ -38,6 +46,21 @@ html[data-sso-cad] .dashboard-legal.editor-legal { bottom: var(--sso-footer-heig
 #sso-cad-accounts p { margin: 4px 0; }
 .sso-cad-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 8px; }
 .sso-cad-actions form { margin: 0; }
+#sso-print-menu .sso-cad-panel { width: min(360px, calc(100vw - 16px)); }
+#sso-print-menu p { margin: 0 0 8px; }
+#sso-print-menu p:empty { display: none; }
+#sso-print-menu .sso-print-failed { color: #922c26; }
+#sso-print-menu ol { max-height: min(360px, 50vh); overflow: auto; list-style: none; margin: 0 0 8px; padding: 0; }
+#sso-print-menu li { display: flex; align-items: center; gap: 8px; padding: 5px 0; }
+#sso-print-menu li + li { border-top: 1px solid var(--border, #cbd4df); }
+#sso-print-menu small { display: block; font-size: 12px; }
+.sso-print-symbol {
+  flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%;
+  background: #ffdf8c; color: #382500; font-weight: 700;
+}
+[data-status="approved"] > .sso-print-symbol { background: #24562a; color: #fff; }
+[data-status="printing"] > .sso-print-symbol { background: #174c8f; color: #fff; }
+html:not([data-sso-print-submit]) [data-sso-print-file] { display: none !important; }
 #sso-cad-find-design { display: none; }
 body:has([data-sso-design-search]) #sso-cad-find-design { display: inline-block; }
 html[data-sso-can-delete="false"] :is(
@@ -45,9 +68,10 @@ html[data-sso-can-delete="false"] :is(
   [aria-labelledby="empty-project-title"] .dashboard-confirm-cancel,
   [data-sso-delete], .my-shape-tile-action.danger
 ) { display: none !important; }
+/* Beside the tool rail and below the tool windows on the right, whose buttons must stay visible. */
 #sso-print-lock {
-  position: fixed; inset: auto 8px calc(var(--editor-footer-height) + 8px) auto; z-index: 1000; margin: 0;
-  max-width: min(420px, calc(100vw - 16px)); box-sizing: border-box; padding: 8px 12px; pointer-events: none;
+  position: fixed; inset: auto auto calc(var(--editor-footer-height) + 8px) 108px; z-index: 45; margin: 0;
+  max-width: min(420px, calc(100vw - 116px)); box-sizing: border-box; padding: 8px 12px; pointer-events: none;
   border: 1px solid #956000; border-radius: 6px; background: #ffdf8c; color: #382500; font: 13px/1.45 system-ui, sans-serif;
 }
 body:not(:has(.layerling-editor)) #sso-print-lock { display: none; }

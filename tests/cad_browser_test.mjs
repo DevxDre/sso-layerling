@@ -233,13 +233,19 @@ async function testPrintJobs() {
   assert.equal(await evaluate(`(await fetch('/store.php?fileName=Kopie.lyl&moveTo=Teile', {method: 'POST', headers: {'If-Match': '"${copy.revision}"'}})).ok`), true);
 
   stage = 'submit from the page';
-  await openFooter();
-  await evaluate("document.querySelector('#sso-cad-nav a[href=\"/druck.php\"]').click()");
+  const printMenu = "document.getElementById('sso-print-menu')";
+  await waitFor(`${printMenu}?.querySelector('summary').textContent === 'Zum Drucken einreichen (0)'`, 'footer button with the count');
+  await evaluate(`${printMenu}.querySelector('summary').click()`);
+  await evaluate(`${printMenu}.querySelector('a[href="/druck.php"]').click()`);
   for (const [count, fileName] of [[1, name], [2, 'Kopie.lyl']]) {
-    const files = "document.querySelector('[data-print-files]')";
-    await waitFor(`location.pathname === '/druck.php' && ${files}?.options.length === 3`, 'own files are listed');
+    const choices = "[...document.querySelectorAll('.sso-print-choice')]";
+    await waitFor(`location.pathname === '/druck.php' && ${choices}.length === 2 && ${choices}.every(choice => choice.querySelector('img')?.naturalWidth > 0)`, 'own files are listed with pictures');
+    const times = await evaluate(`${choices}.map(choice => choice.querySelector('time').dateTime)`);
+    assert.deepEqual(times, [...times].sort().reverse(), 'newest file first');
+    assert.equal(await evaluate("document.querySelector('[data-print-accounts]').hidden"), true, 'a single account needs no choice');
+    if (count === 1) await screenshot('einreichen');
     await evaluate(`(() => {
-      ${files}.selectedIndex = [...${files}.options].findIndex(option => option.dataset.fileName === ${JSON.stringify(fileName)});
+      ${choices}.find(choice => choice.querySelector('strong').textContent === ${JSON.stringify(fileName)}).click();
       document.querySelector('#submit-print [name=comment]').value = 'Bitte stabil drucken.';
       document.getElementById('submit-print').requestSubmit();
     })()`);
@@ -274,6 +280,15 @@ async function testPrintJobs() {
   await act(name, 'approve', row(name) + "?.dataset.status === 'approved'");
   assert.equal(await evaluate(row(name) + ".querySelector('textarea').value"), 'Mit Stützen drucken.');
   assert.deepEqual(await order(), [name, 'Kopie.lyl']);
+  const printer = row(name) + ".querySelector('[data-print-printer]')";
+  assert.equal(await evaluate(row('Kopie.lyl') + ".querySelector('[data-print-printer]').disabled"), true, 'only approved files go into a printer');
+  await evaluate(`(() => { ${printer}.value = 'B'; ${printer}.dispatchEvent(new Event('change', {bubbles: true})); })()`);
+  await waitFor(row(name) + ".dataset.printer === 'B' && !" + printer + '.disabled', 'printer saved');
+  // The version moved on without a reload, so the next change is still accepted.
+  await evaluate(`(() => { const field = ${row(name)}.querySelector('textarea'); field.value = 'Mit Stützen drucken. '; field.dispatchEvent(new Event('input', {bubbles: true})); field.dispatchEvent(new Event('change', {bubbles: true})); })()`);
+  await waitFor("document.getElementById('queue-status').textContent.startsWith('Kommentar zu')", 'comment saved after the printer');
+  await open(fixture.makerCookies);
+  assert.equal(await evaluate(printer + '.value'), 'B');
   await screenshot('warteliste');
   await checkNarrowPage();
   await screenshot('warteliste-schmal');
@@ -305,6 +320,39 @@ async function testPrintJobs() {
   assert.equal(await evaluate("document.getElementById('sso-print-lock') !== null"), true, 'saving settings keeps the lock notice');
   await screenshot('gesperrt');
 
+  stage = 'tool windows and the footer';
+  for (const [width, height] of [[562, 769], [1440, 700]]) {
+    await command('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor: 1, mobile: false});
+    await waitFor('innerWidth === ' + width, 'resized');
+    if (!await evaluate("document.querySelector('.edge-modifier-panel') !== null")) {
+      const analysis = "[...document.querySelectorAll('button')].find(button => /^(Druckanalyse|Print analysis)/.test(button.getAttribute('aria-label') || button.title || button.textContent.trim()))";
+      if (!await evaluate(analysis + ' !== undefined')) {
+        await evaluate("[...document.querySelectorAll('button')].find(button => /^(Drucken|Printing|Print)/.test(button.getAttribute('aria-label') || button.title || button.textContent.trim())).click()");
+      }
+      await waitFor(analysis + ' !== undefined', 'print analysis');
+      await evaluate(analysis + '.click()');
+      await waitFor("document.querySelector('.edge-modifier-panel .edge-modifier-footer') !== null", 'print analysis window');
+    }
+    await delay(500);
+    await screenshot('werkzeugfenster-' + width);
+    const [panel, footer, reachable] = await evaluate(`(() => {
+      const panel = document.querySelector('.edge-modifier-panel');
+      const buttons = [...panel.querySelectorAll('.edge-modifier-footer button')];
+      return [panel.getBoundingClientRect().bottom, document.getElementById('sso-cad-footer').getBoundingClientRect().top,
+        buttons.length > 0 && buttons.every(button => { const box = button.getBoundingClientRect(); return button.contains(document.elementFromPoint(box.x + box.width / 2, box.bottom - 3)); })];
+    })()`);
+    assert.ok(panel <= footer, `tool window ends above the footer at ${width}px: ${panel} <= ${footer}`);
+    assert.equal(reachable, true, 'its buttons are not covered');
+    // The lock notice lets clicks through, so compare the layers.
+    assert.equal(await evaluate("getComputedStyle(document.getElementById('sso-print-lock')).zIndex < getComputedStyle(document.querySelector('.edge-modifier-panel')).zIndex"), true, 'the lock notice stays behind');
+  }
+  await waitFor(`${printMenu}.querySelector('summary').textContent === 'Zum Drucken einreichen (2)'`, 'own open jobs are counted');
+  await evaluate(`${printMenu}.querySelector('summary').click()`);
+  await waitFor(`${printMenu}.querySelector('li[data-status=printing] small')?.textContent === 'Im Drucker B'`, 'printer in the overview');
+  assert.equal(await evaluate(`(() => { const box = ${printMenu}.querySelector('.sso-cad-panel').getBoundingClientRect(); return ${printMenu}.contains(document.elementFromPoint(box.x + 20, box.y + 20)); })()`), true, 'the open overview is in front');
+  await screenshot('uebersicht');
+  await wide();
+
   stage = 'temporary release';
   await open(fixture.makerCookies);
   await act(name, 'release', row(name) + "?.dataset.status === 'submitted'");
@@ -323,6 +371,50 @@ async function testPrintJobs() {
   await open(fixture.cookies);
   assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-own-job]')].map(item => item.dataset.status).sort()"), ['done', 'returned']);
   assert.equal(await evaluate("document.querySelector('[data-status=returned] .sso-instructions').textContent"), 'Mit Stützen drucken.');
+  await evaluate("document.querySelector('.sso-topbar a[href=\"/cad.php\"]')?.click()");
+  await waitFor("location.pathname === '/cad.php' && document.querySelector('.shared-project-card .project-menu-trigger') !== null", 'dashboard of the learner');
+  await evaluate("document.querySelector('.shared-project-card .project-menu-trigger').click()");
+  await waitFor("document.querySelector('[data-sso-print-file]') !== null", 'card menu');
+  assert.equal(await evaluate("document.querySelector('[data-sso-print-file]').getClientRects().length"), 0, 'only the supervision queues from the dashboard');
+
+  stage = 'queue a design from the dashboard';
+  await cookies(fixture.makerCookies);
+  await navigate('/cad.php');
+  const trigger = "document.querySelector('.shared-project-card .project-menu-trigger')";
+  const queueCard = async message => {
+    await waitFor(trigger + ' !== null', 'design card');
+    await evaluate(trigger + '.click()');
+    await waitFor("document.querySelector('[data-sso-print-file]')?.getClientRects().length > 0", 'queue entry in the card menu');
+    if (message.includes('jetzt')) await screenshot('entwurf-menue');
+    await evaluate("document.querySelector('[data-sso-print-file]').click()");
+    await waitFor(`${printMenu}.open && ${printMenu}.querySelector('[role=status]').textContent.includes(${JSON.stringify(message)})`, message);
+    assert.equal(await evaluate("document.querySelector('.project-card-menu')"), null, 'the card menu closes');
+  };
+  await queueCard('steht jetzt in der Druckwarteliste');
+  await waitFor(`${printMenu}.querySelector('summary').textContent === 'Druckwarteliste (1)' && ${printMenu}.querySelector('li a').textContent === 'eigenes.lyl'`, 'overview shows the new job');
+  await screenshot('entwurf-aufgenommen');
+  await evaluate(`${printMenu}.querySelector('summary').dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}))`);
+  assert.equal(await evaluate(printMenu + '.open'), false, 'Escape closes the overview');
+  await queueCard('steht bereits in der Druckwarteliste');
+
+  stage = 'account search in the submit form';
+  await open(fixture.makerCookies);
+  await evaluate("document.querySelector('.sso-print-submit summary').click()");
+  const accounts = "[...document.querySelectorAll('[data-account-list] label')].map(label => label.textContent)";
+  await waitFor(accounts + '.length > 0', 'accounts are listed');
+  assert.deepEqual(await evaluate(accounts), ['Eigenes Konto', 'Aktives Konto'], 'without a search only recently active accounts');
+  await evaluate("document.querySelector('[data-print-accounts] input[type=search]').focus()");
+  await enterSearch('ruhig');
+  assert.deepEqual(await evaluate(accounts), ['Eigenes Konto', 'Ruhiges Konto'], 'the search finds the others');
+  await enterSearch('unbekannt');
+  assert.equal(await evaluate("document.querySelector('[data-accounts-note]').textContent"), 'Keine passenden Konten');
+  await enterSearch('');
+  await evaluate("[...document.querySelectorAll('[data-account-list] label')].at(-1).click()");
+  await waitFor("document.querySelector('.sso-print-choice strong')?.textContent === 'fremdes.lyl'", 'files of the chosen account');
+  await screenshot('einreichen-betreuung');
+  await evaluate("document.querySelector('.sso-print-choice').click()");
+  await evaluate("document.getElementById('submit-print').requestSubmit()");
+  await waitFor(`document.readyState === 'complete' && ${row('fremdes.lyl')} !== undefined`, 'file of the other account is queued');
   assert.deepEqual(errors, [], 'no uncaught browser errors');
   process.stdout.write('PRINT_JOBS_BROWSER_OK\n');
 }
@@ -350,6 +442,11 @@ try{
     }
     else if (r.method === 'Network.requestWillBeSent' && new URL(r.params.request.url).pathname === '/manifest.webmanifest') {
       manifestRequests.push(r.params.request.url);
+    }
+    else if (r.method === 'Page.javascriptDialogOpening') {
+      // Leaving the editor while a save is still pending asks for confirmation and blocks the page until then.
+      if (r.params.type !== 'beforeunload' || !fixture.print) errors.push('Unexpected dialog during ' + stage + ': ' + r.params.type);
+      void command('Page.handleJavaScriptDialog', {accept: true}).catch(() => {});
     }
     else if(r.method==='Runtime.exceptionThrown')errors.push(r.params.exceptionDetails.text);
     else if(r.method==='Log.entryAdded' && r.params.entry.source==='security' && r.params.entry.level==='error')errors.push('Browser security error during '+stage+': '+r.params.entry.text.slice(0,320).replace(/nonce-[^' ]+/g,'nonce-[redacted]'));

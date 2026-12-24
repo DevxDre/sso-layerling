@@ -217,7 +217,9 @@ final class Gateway
             self::fail(404, 'not_found');
         }
         $this->authenticate();
-        $method = $this->method(['GET', 'POST']);
+        // The editor refreshes its overview by itself; like its session probe, that is no user activity.
+        $overview = ($_SERVER['REQUEST_METHOD'] ?? '') === 'GET' && $_GET === ['overview' => '1'];
+        $method = $this->method(['GET', 'POST'], !$overview);
         $actor = $_SESSION['userId'];
         $policy = new SsoPolicy($this->private, $this->config);
         $accounts = array_column($policy->owners($actor), null, 'userId');
@@ -225,7 +227,21 @@ final class Gateway
             self::fail(404, 'not_found');
         }
         $supervisor = $policy->supervisesPrintQueue($actor);
-        $queue = new PrintQueue($this->private, $this->data, true);
+        // The supervision may queue every file it can read.
+        $maySubmit = static fn(mixed $owner): bool => is_string($owner) && isset($accounts[$owner])
+            && ($supervisor || $accounts[$owner]['canWrite'] === true);
+        $isOwn = static fn(array $job): bool => $job['owner'] === $actor
+            || ($job['submitter'] === $actor && isset($accounts[$job['owner']]));
+        $queue = new PrintQueue($this->private, $this->data, !$overview);
+        if ($overview) {
+            $jobs = array_filter($queue->jobs(), static fn(array $job): bool => PrintQueue::isOpen($job) && ($supervisor || $isOwn($job)));
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode(['jobs' => array_values(array_map(static fn(array $job): array => ['id' => $job['id'],
+                'fileName' => $job['fileName'], 'person' => $job['owner'] === $actor ? '' : $policy->title($job['owner']),
+                'status' => $job['status'], 'printer' => $job['printer'], 'label' => PrintQueue::label($job)], $jobs))],
+                JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE), "\n";
+            exit;
+        }
         if ($method === 'POST') {
             $action = $_GET['action'] ?? null;
             if (array_keys($_GET) !== ['action'] || (!in_array($action, ['submit', 'move'], true) && !PrintQueue::isAction($action))) {
@@ -233,7 +249,7 @@ final class Gateway
             }
             if ($action === 'submit') {
                 $owner = $_POST['owner'] ?? null;
-                if (!is_string($owner) || ($accounts[$owner]['canWrite'] ?? false) !== true) {
+                if (!$maySubmit($owner)) {
                     self::fail(403, 'access_denied');
                 }
             } elseif (!$supervisor) {
@@ -259,7 +275,7 @@ final class Gateway
         }
         if (array_keys($_GET) === ['files']) {
             $owner = $_GET['files'];
-            if (!is_string($owner) || ($accounts[$owner]['canWrite'] ?? false) !== true) {
+            if (!$maySubmit($owner)) {
                 self::fail(403, 'access_denied');
             }
             header('Content-Type: application/json; charset=utf-8');
@@ -271,8 +287,7 @@ final class Gateway
         }
         $jobs = $queue->jobs();
         $queued = $supervisor ? array_filter($jobs, PrintQueue::isOpen(...)) : [];
-        $own = array_filter($jobs, static fn(array $job): bool => $job['owner'] === $actor
-            || ($job['submitter'] === $actor && isset($accounts[$job['owner']])));
+        $own = array_filter($jobs, $isOwn);
         $csrf = $_SESSION['csrf'];
         $hasCad = is_file($this->sources . '/cad/index.html');
         header("Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'");

@@ -1,6 +1,6 @@
 # Druckwarteliste
 
-Stand: 23.12.2026. Umgesetzt und lokal geprüft, noch nicht im Makerspace erprobt.
+Stand: 24.12.2026. Umgesetzt und lokal geprüft, noch nicht im Makerspace erprobt.
 Entscheidungen zu Rechten und Daten: [ADR 0004](adr/0004-druckwarteliste.md).
 
 ## Einrichten
@@ -20,9 +20,9 @@ Einreichungen liegen als einzelne JSON-Dateien in `private/print-jobs/`, die Rei
 
 | Aktion | Voraussetzung |
 |---|---|
-| Datei einreichen | eigenes Konto oder Bearbeitungsrecht für das Konto |
+| Datei einreichen | eigenes Konto oder Bearbeitungsrecht für das Konto; mit dem Recht „Druckwarteliste betreuen“ genügt Leserecht |
 | Stand und Kommentar sehen | eigene Datei oder selbst eingereicht |
-| Tabelle sehen, ordnen, kommentieren, freigeben, zurückgeben, abschließen | Recht „Druckwarteliste betreuen“ |
+| Tabelle sehen, ordnen, kommentieren, freigeben, Drucker eintragen, zurückgeben, abschließen | Recht „Druckwarteliste betreuen“ |
 | Eingereichte Datei ansehen | Recht „Druckwarteliste betreuen“ |
 | Eingereichte Datei bearbeiten | zusätzlich Bearbeitungsrecht für das Konto |
 
@@ -33,19 +33,32 @@ Umgekehrt genügt ein Bearbeitungsrecht für fremde Konten nicht, um die Warteli
 
 ## Ablauf
 
-1. **Einreichen:** Konto und Datei wählen, bei Bedarf einen Kommentar schreiben. Die Datei steht mit
+1. **Einreichen:** Konto und Datei wählen, bei Bedarf einen Kommentar schreiben. Ohne Suche erscheinen
+   das eigene Konto und Konten mit einer Dateispeicherung in der letzten Stunde. Dateien stehen mit
+   Vorschaubild und Bearbeitungszeit in der Liste, die neueste zuerst. Die Betreuung kann eine Datei auch in
+   der Entwürfe-Ansicht über das Kartenmenü „In die Druckwarteliste“ aufnehmen. Die Datei steht danach mit
    **?** am Ende der Liste und bleibt bearbeitbar. Den Kommentar ändert danach nur die Betreuung.
 2. **Freigeben:** Die Betreuung klickt auf **?**, daraus wird ein **Haken**. Die Datei lässt sich
    weiterhin ansehen und kopieren, aber nicht ändern, umbenennen, verschieben oder löschen.
    Das gilt auch für Ordner, in denen sie liegt.
 3. **Vorübergehend entsperren:** Ein Klick auf den Haken nimmt die Freigabe zurück. Die Datei behält
    ihren Platz und wird später erneut geprüft.
-4. **Abschließen:** „Fertig“ oder „Zurückgeben“ nimmt die Datei aus der Liste und entsperrt sie.
+4. **Drucken:** Bei einer freigegebenen Datei wählt die Betreuung unter „Im Drucker“ A, B, C oder D.
+   Mehrere Dateien dürfen im selben Drucker stehen. Die Datei bleibt gesperrt. Wer die Freigabe
+   zurücknimmt, nimmt die Datei auch aus dem Drucker.
+5. **Abschließen:** „Fertig“ oder „Zurückgeben“ nimmt die Datei aus der Liste und entsperrt sie.
    Kommentar und Ergebnis bleiben für Besitzer und Einreichende 30 Tage sichtbar.
 
 Die Sperre gilt auch für Lehrkräfte mit Bearbeitungsrecht. Nur wer die Warteliste betreut und das
 Konto bearbeiten darf, kann eine freigegebene Datei speichern. Umbenennen, Verschieben und Löschen
 sind bis zur Rücknahme der Freigabe für alle gesperrt.
+
+## Übersicht im Editor
+
+Unten links steht neben dem Kontomenü ein eigener Knopf mit der Anzahl offener Einreichungen. Er klappt eine
+kurze Liste mit Status und Drucker auf. Die Betreuung sieht die ganze Warteliste, alle anderen unter
+„Zum Drucken einreichen“ nur ihre eigenen Einreichungen. Die Übersicht lädt beim Öffnen und alle zwei
+Minuten neu. Das verlängert die Sitzung nicht.
 
 ## Tabelle
 
@@ -69,7 +82,7 @@ Hinweise in der Tabelle:
 - Jede Aktion nennt den zuletzt gesehenen Stand. Ein veralteter Stand wird abgelehnt.
 - Eine im Editor geöffnete Datei erfährt von einer Freigabe erst beim nächsten Speichern. Die
   Änderungen stehen dann nur im Editor und lassen sich exportieren.
-- Nicht enthalten: Termine, Material, Farbe, Stückzahl, Druckerauswahl, Rückfragen, Benachrichtigungen
+- Nicht enthalten: Termine, Material, Farbe, Stückzahl, Rückfragen, Benachrichtigungen
   und Kopien der Entwürfe.
 
 ## Prüfung

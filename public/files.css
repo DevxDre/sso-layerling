@@ -22,6 +22,7 @@
 
 .sso-page *, .sso-page *::before, .sso-page *::after { box-sizing: border-box; }
 .sso-page :is(h1, h2, h3) { margin: 0; color: var(--sso-heading); line-height: 1.25; hyphens: auto; }
+.sso-page [hidden] { display: none !important; }
 .sso-page h1 { font-size: clamp(1.75rem, 4vw, 2.25rem); }
 .sso-page h2 { font-size: 1.25rem; }
 .sso-page h3 { font-size: 1.125rem; }
@@ -299,6 +300,33 @@
   font-weight: 700;
 }
 [data-status="approved"] .sso-print-symbol, [data-status="done"] .sso-print-symbol { background: #24562a; color: white; }
+.sso-print-printer { display: flex; align-items: center; justify-content: space-between; gap: .5rem; margin-block-start: .375rem; color: var(--sso-muted); font-size: .875rem; }
+.sso-print-printer select {
+  min-block-size: 2.25rem;
+  padding: .25rem .5rem;
+  border: 1px solid var(--sso-control-border);
+  border-radius: .5rem;
+  background: var(--sso-surface);
+  color: var(--sso-foreground);
+  font: 600 1rem/1.4 var(--sso-font);
+}
+[data-print-job]:not([data-printer=""]) .sso-print-printer select { border-color: #24562a; background: #e9f3e8; }
+.sso-print-accounts { max-block-size: 14rem; overflow: auto; }
+.sso-print-files { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(18rem, 100%), 1fr)); gap: .5rem; margin-block: .5rem; }
+.sso-print-choice {
+  display: flex;
+  align-items: center;
+  gap: .625rem;
+  padding: .5rem;
+  border: 1px solid var(--sso-border);
+  border-radius: .5rem;
+  cursor: pointer;
+}
+.sso-print-choice:hover, .sso-print-choice:has(:checked) { background: var(--sso-hover); }
+.sso-print-choice:has(:checked) { border-color: var(--sso-accent); }
+.sso-print-choice input { flex: none; margin: 0; accent-color: var(--sso-accent); }
+.sso-print-choice .sso-print-thumb { flex: none; inline-size: 5rem; block-size: 3.75rem; }
+.sso-print-choice .sso-print-note { display: block; }
 .sso-print-note { margin-block-start: .25rem; color: var(--sso-muted); font-size: .8125rem; line-height: 1.35; }
 .sso-print-actions .sso-button { inline-size: 100%; }
 .sso-print-actions .sso-button + .sso-button { margin-block-start: .375rem; }

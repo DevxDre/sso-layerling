@@ -169,9 +169,13 @@ class CadHTTPTest(base.IntegratedStorageTest):
         self.assertIn('CAD_MCP_BROWSER_OK', result.stdout)
     @unittest.skipUnless(OPTIONS.candidate, 'Pass the verified real candidate to exercise Chromium')
     def test_print_queue_browser(self):
-        self.seed_permissions(self.print_rule(base.MAKER))
+        self.seed_permissions(self.print_rule(base.MAKER), ('group:' + self.provider_group(base.MAKER),
+                                                            'role:' + self.provider_role('ROLE_TEACHER'), 'read', 'allow'))
         learner = self.login(display_name='Änne Muster')
+        self.login(base.UA, ['ROLE_TEACHER'], display_name='Ruhiges Konto')
+        self.json(self.upload(self.login(base.U2, ['ROLE_TEACHER'], display_name='Aktives Konto'), name='fremdes.lyl'), 201)
         maker = self.login(base.UM, ['ROLE_STUDENT'], [base.MAKER], display_name='Klara Betreuung')
+        self.json(self.upload(maker, name='eigenes.lyl'), 201)
         payload = {'origin': self.origin, 'cookies': learner.cookies, 'makerCookies': maker.cookies, 'print': True}
         result = subprocess.run(['node', str(ROOT/'tests/cad_browser_test.mjs')], input=json.dumps(payload), text=True,
                                 capture_output=True, timeout=240)
@@ -281,11 +285,15 @@ class CadHTTPTest(base.IntegratedStorageTest):
         self.assertTrue(recent(maker.owner))
         self.assertFalse(recent(student.owner))
     def test_16_cad_probe_has_no_idle_keepalive(self):
+        self.seed_permissions(self.print_rule(base.MAKER))
         a=self.login();last=int(time.time())-65*60
         # An old lastSeen must still be no earlier than issuedAt.
         code="session_name('SSO_LAYERLING_SESSION');session_save_path($argv[1]);session_id($argv[2]);session_start();$_SESSION['issuedAt']=(int)$argv[3]-10;$_SESSION['lastSeen']=(int)$argv[3];session_write_close();"
         subprocess.run([OPTIONS.php,'-r',code,str(self.private/'sessions'),a.cookies['SSO_LAYERLING_SESSION'],str(last)],check=True,capture_output=True)
-        first=self.json(self.raw(a,path='/cad-session.php'));second=self.json(self.raw(a,path='/cad-session.php'))
+        first=self.json(self.raw(a,path='/cad-session.php'))
+        # The print overview refreshes by itself and must not extend the session either.
+        self.json(self.raw(a,path='/druck.php?overview=1'))
+        second=self.json(self.raw(a,path='/cad-session.php'))
         self.assertEqual(first['userId'],a.owner);self.assertEqual(first['csrfToken'],a.csrf)
         self.assertEqual(first['expiresAt'],last+70*60);self.assertEqual(first['expiresAt'],second['expiresAt'])
         self.json(self.raw(a,'POST','/cad-session.php'),405)

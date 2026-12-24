@@ -288,6 +288,8 @@ final class Web
             && $policy->allowsMcpTest($actor);
         $canManagePermissions = $policy->isPermissionsAdmin($actor, $this->config->adminRole);
         $printQueueLabel = $this->printQueueLabel($policy, $actor);
+        $printQueue = $printQueueLabel === null ? null
+            : ['label' => $printQueueLabel, 'supervisor' => $policy->supervisesPrintQueue($actor)];
         unset($policy);
         session_write_close();
         $ctx = $this->context(true);
@@ -306,7 +308,7 @@ final class Web
             'selected'=>$selected, 'owners'=>$owners, 'mcpTest'=>$mcpTest,
             'mcpHosted'=>$mcpTest && $this->storage->secure,
             'canManagePermissions'=>$canManagePermissions, 'canUseTemplates'=>$templateAccess['teacher'] || $templateAccess['student'],
-            'printQueueLabel'=>$printQueueLabel, 'openFile'=>$open],
+            'printQueue'=>$printQueue, 'openFile'=>$open],
             JSON_THROW_ON_ERROR|JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT);
         $head = '<link rel="stylesheet" href="/cad-bridge.css">'
             .'<script nonce="'.$nonce.'" id="sso-cad-context" type="application/json">'.$context.'</script>'
